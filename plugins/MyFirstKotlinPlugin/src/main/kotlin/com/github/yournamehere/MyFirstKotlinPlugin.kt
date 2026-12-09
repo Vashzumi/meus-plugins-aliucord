@@ -1016,9 +1016,10 @@ private fun abrirSheet(
     atualizarTudo()
 
     if (t == 1) {
+        val skusFx = itens.map { it.sku }
         Utils.threadPool.execute {
             try {
-                mapaEfeitos()
+                mapaEfeitos(skusFx)
             } catch (e: Throwable) {
                 Log.e(TAG, "efeitos: ${e.message}")
             }
@@ -1052,7 +1053,64 @@ private val efeitosCfg = HashMap<String, String>()
 private var cfgLogado = false
 private var efeitosLido = false
 
-private fun mapaEfeitos(): Map<String, List<String>> {
+private fun registrarEfeitoObj(c: JSONObject) {
+    val sku = texto(c, "sku_id") ?: texto(c, "skuId") ?: return
+    val links = listOfNotNull(
+        texto(c, "thumbnailPreviewSrc"),
+        texto(c, "reducedMotionSrc")
+    ).map { normalizarUrlEfeito(it) }.filter { it.startsWith("http") }
+    if (links.isNotEmpty()) {
+        val mesclado = (efeitosCache[sku] ?: emptyList()).toMutableList()
+        for (l in links) if (!mesclado.contains(l)) mesclado.add(l)
+        efeitosCache[sku] = mesclado
+    }
+
+    val camadasFx = c.optJSONArray("effects") ?: c.optJSONObject("profile_effect")?.optJSONArray("effects")
+    if (camadasFx != null && camadasFx.length() > 0) {
+        efeitosCfg[sku] = camadasFx.toString()
+        val atualLista = (efeitosCache[sku] ?: emptyList()).toMutableList()
+        for (j in 0 until camadasFx.length()) {
+            val fxObj = camadasFx.optJSONObject(j) ?: continue
+            var uSrc = texto(fxObj, "src") ?: texto(fxObj, "loopSrc") ?: texto(fxObj, "introSrc")
+            if (uSrc.isNullOrBlank()) {
+                val randArr = fxObj.optJSONArray("randomizedSources")
+                if (randArr != null && randArr.length() > 0) {
+                    uSrc = randArr.optString(0, "")
+                }
+            }
+            if (!uSrc.isNullOrBlank()) {
+                val norm = normalizarUrlEfeito(uSrc)
+                if (!atualLista.contains(norm)) atualLista.add(norm)
+            }
+        }
+        efeitosCache[sku] = atualLista
+    }
+}
+
+private fun buscarEfeitosStorefront(skus: List<String>) {
+    if (skus.isEmpty()) return
+    try {
+        for (lote in skus.distinct().chunked(25)) {
+            val querySkus = lote.joinToString("&sku_ids=")
+            val url = "https://discord.com/api/v9/storefront/products/skus?country_code=BR&sku_ids=$querySkus&locale=pt-BR&with_bundled_skus=true"
+            val res = Http.Request.newDiscordRNRequest(url, "GET").execute()
+            val produtos = JSONObject(res.text()).optJSONArray("products") ?: continue
+            for (i in 0 until produtos.length()) {
+                val p = produtos.optJSONObject(i) ?: continue
+                val col = p.optJSONObject("tenant_metadata")?.optJSONObject("collectibles") ?: continue
+                val chaves = col.keys()
+                while (chaves.hasNext()) {
+                    val obj = col.optJSONObject(chaves.next()) ?: continue
+                    if (obj.optInt("type", -1) == 1) registrarEfeitoObj(obj)
+                }
+            }
+        }
+    } catch (e: Throwable) {
+        Log.e(TAG, "storefront skus efeitos: ${e.message}")
+    }
+}
+
+private fun mapaEfeitos(skusEfeitos: List<String> = emptyList()): Map<String, List<String>> {
     synchronized(efeitosCache) {
         if (!efeitosLido) {
             try {
@@ -1063,44 +1121,18 @@ private fun mapaEfeitos(): Map<String, List<String>> {
                 if (arr != null) {
                     for (i in 0 until arr.length()) {
                         val c = arr.optJSONObject(i) ?: continue
-                        val sku = texto(c, "sku_id") ?: texto(c, "skuId") ?: continue
-                        val links = listOfNotNull(
-                            texto(c, "thumbnailPreviewSrc"),
-                            texto(c, "reducedMotionSrc")
-                        ).map { normalizarUrlEfeito(it) }.filter { it.startsWith("http") }
-                        if (links.isNotEmpty()) efeitosCache[sku] = links
-
-                        val camadasFx = c.optJSONArray("effects") ?: c.optJSONObject("profile_effect")?.optJSONArray("effects")
-                        if (camadasFx != null) {
-                            efeitosCfg[sku] = camadasFx.toString()
-                            for (j in 0 until camadasFx.length()) {
-                                val fxObj = camadasFx.optJSONObject(j) ?: continue
-                                var uSrc = texto(fxObj, "src") ?: texto(fxObj, "loopSrc") ?: texto(fxObj, "introSrc")
-                                if (uSrc.isNullOrBlank()) {
-                                    val randArr = fxObj.optJSONArray("randomizedSources")
-                                    if (randArr != null && randArr.length() > 0) {
-                                        uSrc = randArr.optString(0, "")
-                                    }
-                                }
-                                if (!uSrc.isNullOrBlank()) {
-                                    val norm = normalizarUrlEfeito(uSrc)
-                                    val atualLista = efeitosCache[sku]?.toMutableList() ?: mutableListOf()
-                                    if (!atualLista.contains(norm)) {
-                                        atualLista.add(norm)
-                                        efeitosCache[sku] = atualLista
-                                    }
-                                }
-                            }
-                            if (!cfgLogado) {
-                                cfgLogado = true
-                                Log.d(TAG, "cfg efeito $sku: ${c.toString().take(1500)}")
-                            }
-                        }
+                        registrarEfeitoObj(c)
                     }
                 }
+            } catch (e: Throwable) {
+                Log.e(TAG, "user-profile-effects: ${e.message}")
             } finally {
                 efeitosLido = true
             }
+        }
+        val faltando = skusEfeitos.filter { efeitosCfg[it].isNullOrBlank() }
+        if (faltando.isNotEmpty()) {
+            buscarEfeitosStorefront(faltando)
         }
         return efeitosCache
     }
