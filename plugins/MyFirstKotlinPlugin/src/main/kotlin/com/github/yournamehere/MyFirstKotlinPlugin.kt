@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Bitmap
+import android.util.Base64
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
@@ -455,6 +456,17 @@ private fun htmlDeco(avatarUrl: String?, asset: String?): String {
         "</body></html>"
 }
 
+private fun bmpBase64DataUrl(bmp: Bitmap?): String? {
+    if (bmp == null) return null
+    return try {
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 85, out)
+        "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    } catch (_: Throwable) {
+        null
+    }
+}
+
 private fun normalizarUrlEfeito(raw: String?): String {
     if (raw.isNullOrBlank()) return ""
     val limpo = raw.trim()
@@ -507,8 +519,9 @@ private fun htmlPerfil(
           var layerNodes = [];
 
           if (fbEl && fbEl.getAttribute('src')) {
+            fbEl.style.display = 'block';
             fbEl.onload = function(){ if(!anyLoaded) fbEl.style.display = 'block'; };
-            fbEl.onerror = function(){ fbEl.style.display = 'none'; };
+            fbEl.onerror = function(){ if(!anyLoaded) fbEl.style.display = 'none'; };
           }
 
           function normUrl(u){
@@ -582,10 +595,10 @@ private fun htmlPerfil(
               box.appendChild(el);
 
               var rawStart = Math.max(0, Number(l.start || 0));
-              var startMs = rawStart > 1500 ? Math.min(2200, 800 + Math.floor(rawStart * 0.16)) : rawStart;
-              var durMs = Math.max(1200, Math.min(Number(l.duration || 3500), 8000));
+              var startMs = Math.min(450, rawStart > 1500 ? Math.floor(rawStart * 0.08) : rawStart);
+              var durMs = Math.max(1800, Math.min(Number(l.duration || 4000), 9000));
               var isLoop = Boolean(l.loop);
-              var loopDelayMs = Math.max(0, Math.min(Number(l.loopDelay || 0), 3000));
+              var loopDelayMs = Math.max(0, Math.min(Number(l.loopDelay || 0), 2000));
 
               layerNodes.push({
                 el: el,
@@ -600,19 +613,22 @@ private fun htmlPerfil(
           }
 
           function runTimeline(){
-            layerNodes.forEach(function(node){
-              function playOnce(){
-                node.el.style.opacity = '0';
+            layerNodes.forEach(function(node, i){
+              function playOnce(primeiro){
+                var delay = primeiro ? Math.min(350, node.startMs + i * 80) : node.startMs;
                 setTimeout(function(){
                   node.el.style.opacity = '1';
                   setTimeout(function(){
-                    var pausa = node.isLoop ? node.loopDelayMs : 500;
-                    if(pausa > 0) node.el.style.opacity = '0';
-                    setTimeout(playOnce, pausa);
+                    if(node.isLoop && node.loopDelayMs > 0){
+                      node.el.style.opacity = '0';
+                      setTimeout(function(){ playOnce(false); }, node.loopDelayMs);
+                    } else if(!node.isLoop){
+                      setTimeout(function(){ playOnce(false); }, 600);
+                    }
                   }, node.durMs);
-                }, node.startMs);
+                }, delay);
               }
-              playOnce();
+              playOnce(true);
             });
           }
 
@@ -836,6 +852,7 @@ private fun abrirSheet(
         val html = if (t == 1) {
             val cfg = s?.let { synchronized(efeitosCache) { efeitosCfg[it.sku] } }
             val fallback = s?.let { synchronized(efeitosCache) { efeitosCache[it.sku]?.firstOrNull() } }
+                ?: s?.let { bmpBase64DataUrl(bitmaps[it.sku]) }
             htmlPerfil(eq.avatarUrl, eq.decoracaoAsset, eq.nome, cfg, fallback)
         } else {
             htmlDeco(eq.avatarUrl, s?.asset)
