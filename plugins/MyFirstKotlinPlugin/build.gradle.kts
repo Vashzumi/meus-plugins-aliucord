@@ -1,5 +1,5 @@
 version = "1.0.0" // Plugin version. Increment this to trigger an update
-description = "My first Kotlin plugin!" // Plugin description that will be shown to user
+description = "Troca a decoração de avatar entre as compradas" // Plugin description that will be shown to user
 
 aliucord {
     // Changelog of your plugin
@@ -18,7 +18,7 @@ aliucord {
 
     // Excludes this plugin from publishing and global plugin repositories.
     // Set this to false if the plugin is unfinished
-    deploy.set(false)
+    deploy.set(true)
 
     // Builds and deploys this plugin but excludes it from global plugin repositories.
     // Set this if the plugin has reached EOL but a last update should still occur.
