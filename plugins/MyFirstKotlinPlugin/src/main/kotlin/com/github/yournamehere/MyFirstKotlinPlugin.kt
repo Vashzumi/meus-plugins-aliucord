@@ -1,131 +1,1659 @@
 package com.github.yournamehere
 
+import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.Window
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.graphics.PathParser
+import com.aliucord.Http
 import com.aliucord.Utils
 import com.aliucord.annotations.AliucordPlugin
-import com.aliucord.api.CommandsAPI
-import com.aliucord.entities.MessageEmbedBuilder
 import com.aliucord.entities.Plugin
-import com.aliucord.patcher.*
-import com.aliucord.wrappers.embeds.MessageEmbedWrapper.Companion.title
-import com.discord.api.commands.ApplicationCommandType
-import com.discord.models.user.CoreUser
-import com.discord.stores.StoreUserTyping
-import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
-import com.discord.widgets.chat.list.entries.ChatListEntry
-import com.discord.widgets.chat.list.entries.MessageEntry
+import com.aliucord.fragments.SettingsPage
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
-// Aliucord Plugin annotation. Must be present on the main class of your plugin
-// Plugin class. Must extend Plugin and override start and stop
-// Learn more: https://github.com/Aliucord/documentation/blob/main/plugin-dev/1_introduction.md#basic-plugin-structure
-@AliucordPlugin(
-    requiresRestart = false, // Whether your plugin requires a restart after being installed/updated
-)
-@Suppress("unused")
+private const val BASE = "https://discord.com/api/v9/users"
+private const val API = "$BASE/@me"
+private const val TAG = "TrocarDecoracao"
+
+private const val ALTURA_CAPTCHA_DP = 360
+private const val NITRO_PATH = ""
+
+@AliucordPlugin(requiresRestart = false)
 class MyFirstKotlinPlugin : Plugin() {
     override fun start(context: Context) {
-        // Register a command with the name hello and description "My first command!" and no arguments.
-        // Learn more: https://github.com/Aliucord/documentation/blob/main/plugin-dev/2_commands.md
-        commands.registerCommand("hello", "My first command!") {
-            // Just return a command result with hello world as the content
-            CommandsAPI.CommandResult(
-                "Hello World!",
-                null, // List of embeds
-                false, // Whether to send visible for everyone
-            )
-        }
-
-        // A bit more advanced command with arguments
-        commands.registerCommand(
-            "hellowitharguments",
-            "Hello World but with arguments!",
-            listOf(
-                Utils.createCommandOption(
-                    ApplicationCommandType.STRING,
-                    "name",
-                    "Person to say hello to",
-                ),
-                Utils.createCommandOption(
-                    ApplicationCommandType.USER,
-                    "user",
-                    "User to say hello to",
-                ),
-            ),
-        ) { ctx ->
-            // Check if a user argument was passed
-            val username = if (ctx.containsArg("user")) {
-                ctx.getRequiredUser("user").username
-            } else {
-                // Returns either the argument value if present, or the defaultValue ("World" in this case)
-                ctx.getStringOrDefault("name", "World")
-            }
-
-            // Return the final result that will be displayed in chat as a response to the command
-            CommandsAPI.CommandResult("Hello $username!")
-        }
-
-        // Patch that adds an embed with message statistics to each message
-        // Patched method is WidgetChatListAdapterItemMessage.onConfigure(int type, ChatListEntry entry)
-        patcher.after<WidgetChatListAdapterItemMessage>(
-            "onConfigure", // Method name
-            // Refer to https://kotlinlang.org/docs/reflection.html#class-references
-            // and https://docs.oracle.com/javase/tutorial/reflect/class/classNew.html
-            Int::class.java, // int type
-            ChatListEntry::class.java, // ChatListEntry entry
-        ) { param ->
-            // see https://api.xposed.info/reference/de/robv/android/xposed/XC_MethodHook.MethodHookParam.html
-            // Obtain the second argument passed to the method, so the ChatListEntry
-            // Because this is a Message item, it will always be a MessageEntry, so cast it to that
-            val entry = param.args[1] as MessageEntry
-            val message = entry.message
-
-            // You need to be careful when messing with messages, because they may be loading
-            // (user sent a message, and it is currently sending)
-            if (message.isLoading) return@after
-
-            // Now add an embed with the statistics
-
-            // This method may be called multiple times per message, e.g. if it is edited,
-            // so first remove existing embeds
-            message.embeds.removeAll {
-                // MessageEmbed.getTitle() is actually obfuscated, but Aliucord provides extensions for commonly used
-                // obfuscated Discord classes, so just import the MessageEmbed.title extension and boom goodbye obfuscation!
-                it.title == "Message Statistics"
-            }
-
-            // Creating embeds is a pain, so Aliucord provides a convenient builder
-            MessageEmbedBuilder().run {
-                setTitle("Message Statistics")
-                addField("Length", "${message.content?.length ?: 0}", false)
-                addField("ID", message.id.toString(), false)
-
-                message.embeds.add(build())
-            }
-        }
-
-        // Patch that renames Juby to JoobJoob
-        patcher.before<CoreUser>("getUsername") { param ->
-            // see https://api.xposed.info/reference/de/robv/android/xposed/XC_MethodHook.MethodHookParam.html
-            // in before, after and instead patches, `this` refers to the instance of the class
-            // the patched method is on, so the CoreUser instance here
-            if (id == 925141667688878090) {
-                // setResult() in before patches skips original method invocation
-                param.result = "JoobJoob"
-            }
-        }
-
-        // Patch that hides your typing status by replacing the method and simply doing nothing
-        patcher.instead<StoreUserTyping>(
-            "setUserTyping",
-            Long::class.java, // java.lang.Long channelId
-        ) {
-            // Return null
-            null
-        }
+        settingsTab = SettingsTab(PluginPage::class.java)
     }
 
     override fun stop(context: Context) {
-        // Remove all patches
         patcher.unpatchAll()
+    }
+}
+
+class Camada(val id: String, val ordem: String, val ancora: String)
+
+class Item(
+    val sku: String,
+    val nome: String,
+    val tipo: Int,
+    val asset: String?,
+    val nitro: Boolean = false,
+    val camadas: List<Camada> = emptyList(),
+    val medidas: IntArray = intArrayOf(1200, 304, 212, 56)
+)
+
+class Captcha(val sitekey: String, val rqdata: String?, val rqtoken: String?)
+
+class Equipados {
+    var decoracao: String? = null
+    var decoracaoAsset: String? = null
+    var efeito: String? = null
+    var moldura: String? = null
+    var placa: String? = null
+    var lido: Boolean = false
+    var avatarUrl: String? = null
+    var avatar: Bitmap? = null
+    var nome: String? = null
+}
+
+class Ponte(private val aoResolver: (String) -> Unit) {
+    @JavascriptInterface
+    fun token(t: String) {
+        aoResolver(t)
+    }
+}
+
+class PontePlaca(private val aoPronto: () -> Unit) {
+    @JavascriptInterface
+    fun pronto() {
+        aoPronto()
+    }
+}
+
+class Quadrado(ctx: Context) : FrameLayout(ctx) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val l = View.MeasureSpec.getSize(widthMeasureSpec)
+        val m = View.MeasureSpec.makeMeasureSpec(l, View.MeasureSpec.EXACTLY)
+        super.onMeasure(m, m)
+    }
+}
+
+class NitroSelo(ctx: Context) : View(ctx) {
+    private val pFundo = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pTraco = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pPonto = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pLogo = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val limites = RectF()
+    private val logo: Path? = try {
+        if (NITRO_PATH.isBlank()) null else PathParser.createPathFromPathData(NITRO_PATH)
+    } catch (e: Throwable) {
+        Log.e(TAG, "NITRO_PATH inválido: ${e.message}")
+        null
+    }
+
+    init {
+        pFundo.color = Color.BLACK
+        pTraco.color = Color.WHITE
+        pTraco.style = Paint.Style.STROKE
+        pTraco.strokeCap = Paint.Cap.ROUND
+        pPonto.color = Color.WHITE
+        pLogo.color = Color.WHITE
+        pLogo.style = Paint.Style.FILL
+        logo?.computeBounds(limites, true)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val cx = w / 2f
+        val cy = height / 2f
+        canvas.drawCircle(cx, cy, w / 2f, pFundo)
+
+        val p = logo
+        if (p != null && limites.width() > 0f && limites.height() > 0f) {
+            val s = (w * 0.58f) / maxOf(limites.width(), limites.height())
+            canvas.save()
+            canvas.translate(cx - limites.centerX() * s, cy - limites.centerY() * s)
+            canvas.scale(s, s)
+            canvas.drawPath(p, pLogo)
+            canvas.restore()
+            return
+        }
+
+        pTraco.strokeWidth = w * 0.12f
+        val r = w * 0.26f
+        canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -35f, 285f, false, pTraco)
+        canvas.drawLine(cx - r - w * 0.1f, cy - r * 0.2f, cx - r * 0.2f, cy - r * 0.2f, pTraco)
+        canvas.drawCircle(cx + r * 0.15f, cy + r * 0.05f, w * 0.07f, pPonto)
+    }
+}
+
+private val bitmaps = ConcurrentHashMap<String, Bitmap>()
+private val largos = ConcurrentHashMap<String, Bitmap>()
+private var aoBaixar: ((String) -> Unit)? = null
+
+private val NOMES_NITRO = listOf(
+    "disxcore",
+    "fumaça",
+    "interface de usuário futurista"
+)
+
+private fun ehNitro(nome: String): Boolean = NOMES_NITRO.any { nome.contains(it, ignoreCase = true) }
+
+class PluginPage : SettingsPage() {
+    override fun onViewBound(view: View) {
+        super.onViewBound(view)
+        setActionBarTitle("Trocar decoração")
+        val ctx = view.context
+        val container = linearLayout
+
+        val status = TextView(ctx)
+        status.text = "Carregando seus itens..."
+        status.setTextColor(Color.WHITE)
+        status.setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 8))
+        container.addView(status)
+
+        Utils.threadPool.execute {
+            try {
+                val res = Http.Request
+                    .newDiscordRNRequest("$API/collectibles-purchases?variants_return_style=2", "GET")
+                    .execute()
+                val itens = mutableListOf<Item>()
+                coletar(JSONTokener(res.text()).nextValue(), itens)
+                val eq = lerEquipados()
+                try {
+                    val u = eq.avatarUrl
+                    if (u != null) eq.avatar = obterBitmap(u)
+                } catch (e: Throwable) {
+                    Log.e(TAG, "avatar para prévia: ${e.message}")
+                }
+                Utils.mainThread.post {
+                    if (itens.isEmpty()) {
+                        status.text = "Nenhum item encontrado."
+                        return@post
+                    }
+                    status.text = if (eq.lido) {
+                        "O que você quer personalizar?"
+                    } else {
+                        "Não consegui ler o que você tem equipado, então efeitos e molduras ficaram bloqueados " +
+                            "para não remover um deles sem querer."
+                    }
+
+                    val ordem = listOf(0, 1, 3, 2)
+                    val tipos = itens.map { it.tipo }.distinct().sortedBy {
+                        val i = ordem.indexOf(it)
+                        if (i >= 0) i else 100 + it
+                    }
+                    for (t in tipos) {
+                        val doTipo = itens.filter { it.tipo == t }
+
+                        val rotulo = TextView(ctx)
+                        rotulo.text = nomeMenu(t)
+                        rotulo.textSize = 14f
+                        rotulo.setTypeface(null, Typeface.BOLD)
+                        rotulo.setTextColor(Color.rgb(200, 202, 208))
+                        rotulo.setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 6))
+                        container.addView(rotulo)
+
+                        container.addView(
+                            cartaoSelecao(ctx, t, doTipo, eq) { atualizarCartao ->
+                                abrirSheet(ctx, t, doTipo, eq, container, false, atualizarCartao)
+                            }
+                        )
+                    }
+                }
+            } catch (e: Throwable) {
+                Utils.mainThread.post { status.text = "Erro: ${e.message}" }
+            }
+        }
+    }
+}
+
+private fun dp(ctx: Context, n: Int): Int = (n * ctx.resources.displayMetrics.density).toInt()
+
+private fun nomeMenu(t: Int): String = when (t) {
+    0 -> "Decoração de avatar"
+    1 -> "Efeito de perfil"
+    2 -> "Placa de identificação"
+    3 -> "Molduras de perfil"
+    else -> "Outros itens (tipo $t)"
+}
+
+private fun tituloSheet(t: Int): String = when (t) {
+    0 -> "Mudar decoração de avatar"
+    1 -> "Alterar o efeito de perfil"
+    2 -> "Alterar placa de identificação"
+    3 -> "Mudar a moldura de perfil"
+    else -> "Itens (tipo $t)"
+}
+
+private fun texto(o: JSONObject, chave: String): String? =
+    if (o.isNull(chave)) null else o.optString(chave, "").ifEmpty { null }
+
+private fun corFundoImagem(tipo: Int): Int = Color.argb(120, 0, 0, 0)
+
+private fun carregarNoImg(img: ImageView, item: Item) {
+    val pronto = bitmaps[item.sku]
+    if (pronto != null) {
+        img.setImageBitmap(pronto)
+        return
+    }
+    if (item.tipo == 0) {
+        if (item.asset != null) {
+            carregarImagem(
+                img,
+                "https://cdn.discordapp.com/avatar-decoration-presets/${item.asset}.png?size=256",
+                item.sku
+            )
+        }
+    } else {
+        carregarProduto(img, item)
+    }
+}
+
+private fun cartaoSelecao(
+    ctx: Context,
+    t: Int,
+    doTipo: List<Item>,
+    eq: Equipados,
+    aoTocar: (() -> Unit) -> Unit
+): View {
+    val c = LinearLayout(ctx)
+    c.orientation = LinearLayout.HORIZONTAL
+    c.gravity = Gravity.CENTER_VERTICAL
+    val bg = GradientDrawable()
+    bg.cornerRadius = dp(ctx, 12).toFloat()
+    bg.setColor(Color.argb(210, 30, 31, 34))
+    bg.setStroke(dp(ctx, 2), Color.argb(90, 255, 255, 255))
+    c.background = bg
+    c.setPadding(dp(ctx, 12), dp(ctx, 12), dp(ctx, 12), dp(ctx, 12))
+
+    val img = ImageView(ctx)
+    val bgImg = GradientDrawable()
+    bgImg.cornerRadius = dp(ctx, 8).toFloat()
+    bgImg.setColor(corFundoImagem(t))
+    img.background = bgImg
+    img.outlineProvider = ViewOutlineProvider.BACKGROUND
+    img.clipToOutline = true
+    img.scaleType =
+        if (t == 0 || t == 3) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+    if (t == 0 || t == 3) {
+        val p = dp(ctx, 4)
+        img.setPadding(p, p, p, p)
+    }
+    c.addView(img, LinearLayout.LayoutParams(dp(ctx, 62), dp(ctx, 62)))
+
+    val nome = TextView(ctx)
+    nome.textSize = 17f
+    nome.setTextColor(Color.WHITE)
+    nome.setPadding(dp(ctx, 16), 0, dp(ctx, 8), 0)
+    c.addView(nome, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+    val seta = TextView(ctx)
+    seta.text = "›"
+    seta.textSize = 30f
+    seta.setTextColor(Color.rgb(200, 202, 208))
+    seta.setPadding(0, 0, dp(ctx, 8), dp(ctx, 4))
+    c.addView(seta)
+
+    fun atual(): String? = when (t) {
+        0 -> eq.decoracao
+        1 -> eq.efeito
+        2 -> eq.placa
+        3 -> eq.moldura
+        else -> null
+    }
+
+    fun atualizar() {
+        val item = doTipo.firstOrNull { it.sku == atual() }
+        nome.text = item?.nome ?: if (t == 2) "Ver minhas placas" else "Nenhum"
+        if (item != null) {
+            img.visibility = View.VISIBLE
+            img.setImageDrawable(null)
+            carregarNoImg(img, item)
+        } else {
+            img.visibility = View.GONE
+            nome.setPadding(dp(ctx, 4), dp(ctx, 12), dp(ctx, 8), dp(ctx, 12))
+        }
+    }
+    atualizar()
+
+    c.setOnClickListener { aoTocar { atualizar() } }
+    val lp = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT
+    )
+    lp.setMargins(dp(ctx, 12), 0, dp(ctx, 12), 0)
+    c.layoutParams = lp
+    return c
+}
+
+private fun fundo(ctx: Context, selecionado: Boolean): GradientDrawable {
+    val g = GradientDrawable()
+    g.cornerRadius = dp(ctx, 10).toFloat()
+    g.setColor(Color.argb(215, 30, 31, 34))
+    g.setStroke(
+        dp(ctx, 2),
+        if (selecionado) Color.rgb(88, 101, 242) else Color.argb(90, 255, 255, 255)
+    )
+    return g
+}
+
+private fun celulaNenhum(ctx: Context): Quadrado {
+    val f = Quadrado(ctx)
+    f.background = fundo(ctx, false)
+    val t = TextView(ctx)
+    t.text = "⊘\nNenhum"
+    t.gravity = Gravity.CENTER
+    t.textSize = 13f
+    t.setTextColor(Color.rgb(190, 192, 198))
+    f.addView(
+        t,
+        FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+    )
+    return f
+}
+
+private fun celulaItem(ctx: Context, item: Item): Quadrado {
+    val f = Quadrado(ctx)
+    f.background = fundo(ctx, false)
+    f.outlineProvider = ViewOutlineProvider.BACKGROUND
+    f.clipToOutline = true
+
+    val img = ImageView(ctx)
+    val preenche = item.tipo == 1 || item.tipo == 2
+    val p = if (preenche) dp(ctx, 3) else dp(ctx, 14)
+    img.setPadding(p, p, p, p)
+    img.scaleType = if (preenche) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+    if (item.tipo == 3) img.setBackgroundColor(corFundoImagem(3))
+    f.addView(
+        img,
+        FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+    )
+
+    val pronto = bitmaps[item.sku]
+    if (pronto != null) {
+        img.setImageBitmap(pronto)
+    } else if (item.tipo == 0) {
+        if (item.asset != null) {
+            carregarImagem(
+                img,
+                "https://cdn.discordapp.com/avatar-decoration-presets/${item.asset}.png?size=256",
+                item.sku
+            )
+        }
+    } else {
+        carregarProduto(img, item)
+    }
+
+    if (item.nitro) {
+        val nitro = NitroSelo(ctx)
+        val lp = FrameLayout.LayoutParams(dp(ctx, 24), dp(ctx, 24), Gravity.TOP or Gravity.END)
+        lp.setMargins(0, dp(ctx, 4), dp(ctx, 4), 0)
+        f.addView(nitro, lp)
+    }
+
+    return f
+}
+
+private fun htmlDeco(avatarUrl: String?, asset: String?): String {
+    val deco = if (asset != null) {
+        "https://cdn.discordapp.com/avatar-decoration-presets/$asset.png?size=256&passthrough=true"
+    } else {
+        null
+    }
+    val foto = if (avatarUrl != null) "<img src='$avatarUrl'>" else ""
+    val dec = if (deco != null) "<img class=\"dec\" src=\"$deco\">" else ""
+
+    val css = "html,body{margin:0;height:100%;background:transparent}" +
+        "body{display:flex;align-items:center;justify-content:center;overflow:hidden}" +
+        ".av{position:relative;width:130px;height:130px}" +
+        ".foto{position:absolute;left:8.5%;top:8.5%;width:83%;height:83%;border-radius:50%;" +
+        "overflow:hidden;background:#50545c}" +
+        ".foto img{width:100%;height:100%;object-fit:cover;display:block}" +
+        ".dec{position:absolute;left:0;top:0;width:100%;height:100%}"
+
+    return "<!DOCTYPE html><html><head>" +
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+        "<style>$css</style></head><body>" +
+        "<div class=\"av\"><div class=\"foto\">$foto</div>$dec</div>" +
+        "</body></html>"
+}
+
+private fun normalizarUrlEfeito(raw: String?): String {
+    if (raw.isNullOrBlank()) return ""
+    val limpo = raw.trim()
+    return when {
+        limpo.startsWith("http://") || limpo.startsWith("https://") -> limpo
+        limpo.startsWith("/") -> "https://cdn.discordapp.com$limpo"
+        limpo.matches(Regex("^[a-fA-F0-9]{32,128}$")) ->
+            "https://cdn.discordapp.com/media/v1/collectibles-shop/$limpo"
+        else -> "https://cdn.discordapp.com/$limpo"
+    }
+}
+
+// Preview do efeito de perfil sobre o card:
+// Exibe as camadas animadas (effects) e mantém a imagem de prévia/fallback visível quando necessário
+private fun htmlPerfil(
+    avatarUrl: String?,
+    decoAsset: String?,
+    nome: String?,
+    efeitos: String?,
+    fallbackUrl: String?
+): String {
+    val fbUrl = (fallbackUrl ?: "").replace("'", "\\'")
+    val camadasJson = (efeitos ?: "[]").replace("</", "<\\/")
+
+    val css = """
+        html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+        body{display:flex;align-items:center;justify-content:center;box-sizing:border-box}
+        .stage{position:relative;width:190px;height:230px;overflow:hidden;border-radius:12px}
+        #layersBox{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+        .fx-layer{position:absolute;max-width:none;pointer-events:none;transition:opacity 180ms ease}
+        #fbStatic{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;z-index:2}
+    """.trimIndent()
+
+    return """<!DOCTYPE html><html><head>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>$css</style></head><body>
+        <div class="stage">
+          <img id="fbStatic" src="$fbUrl" style="display:none">
+          <div id="layersBox"></div>
+        </div>
+        <script>
+        (function(){
+          var layersData = $camadasJson;
+          var box = document.getElementById('layersBox');
+          var fbEl = document.getElementById('fbStatic');
+          var w = 190, h = 230;
+          var scaleX = w / 450;
+          var scaleY = h / 880;
+          var anyLoaded = false;
+          var layerNodes = [];
+
+          if (fbEl && fbEl.getAttribute('src')) {
+            fbEl.onload = function(){ if(!anyLoaded) fbEl.style.display = 'block'; };
+            fbEl.onerror = function(){ fbEl.style.display = 'none'; };
+          }
+
+          function normUrl(u){
+            if(!u || typeof u !== 'string') return '';
+            u = u.trim();
+            if(u.indexOf('http://') === 0 || u.indexOf('https://') === 0) return u;
+            if(u.charAt(0) === '/') return 'https://cdn.discordapp.com' + u;
+            if(/^[a-fA-F0-9]{32,128}$/.test(u)) return 'https://cdn.discordapp.com/media/v1/collectibles-shop/' + u;
+            return 'https://cdn.discordapp.com/' + u;
+          }
+
+          function pickLayerUrl(obj){
+            if(!obj) return '';
+            if(typeof obj === 'string') return normUrl(obj);
+            var candidates = [obj.src, obj.loopSrc, obj.introSrc, obj.url, obj.asset];
+            for(var i = 0; i < candidates.length; i++){
+              var n = normUrl(candidates[i]);
+              if(n) return n;
+            }
+            if(Array.isArray(obj.randomizedSources) && obj.randomizedSources.length > 0){
+              var rn = normUrl(obj.randomizedSources[0]);
+              if(rn) return rn;
+            }
+            return '';
+          }
+
+          function buildAllLayers(){
+            box.innerHTML = '';
+            layerNodes = [];
+            if(!Array.isArray(layersData) || layersData.length === 0) return;
+
+            layersData.forEach(function(l, idx){
+              var url = pickLayerUrl(l);
+              if(!url) return;
+
+              var el = document.createElement('img');
+              el.className = 'fx-layer';
+              var pos = l.position || {x: 0, y: 0};
+              var lw = Number(l.width || 450) * scaleX;
+              var lh = Number(l.height || 880) * scaleY;
+              var lx = Number(pos.x || 0) * scaleX;
+              var ly = Number(pos.y || 0) * scaleY;
+
+              if(lw <= 0 || lw > w * 2.2) lw = w;
+              if(lh <= 0 || lh > h * 2.2) lh = h;
+              if(lx < -lw * 0.6 || lx > w * 0.85) lx = (w - lw) * 0.5;
+              if(ly < -lh * 0.6 || ly > h * 0.85) ly = (h - lh) * 0.5;
+
+              var zVal = Number(l.zIndex);
+              var cssZ = (!isNaN(zVal) && zVal > 0) ? (3 + (zVal % 5)) : (3 + (idx % 5));
+
+              el.style.left = lx + 'px';
+              el.style.top = ly + 'px';
+              el.style.width = lw + 'px';
+              el.style.height = lh + 'px';
+              el.style.zIndex = String(cssZ);
+              el.style.opacity = '0';
+
+              el.onload = function(){
+                if(el.naturalWidth > 0 && el.naturalHeight > 0){
+                  anyLoaded = true;
+                  if(fbEl) fbEl.style.display = 'none';
+                }
+              };
+              el.onerror = function(){
+                el.style.display = 'none';
+                if(!anyLoaded && fbEl && fbEl.getAttribute('src')) fbEl.style.display = 'block';
+              };
+
+              el.src = url;
+              box.appendChild(el);
+
+              var rawStart = Math.max(0, Number(l.start || 0));
+              var startMs = rawStart > 1500 ? Math.min(2200, 800 + Math.floor(rawStart * 0.16)) : rawStart;
+              var durMs = Math.max(1200, Math.min(Number(l.duration || 3500), 8000));
+              var isLoop = Boolean(l.loop);
+              var loopDelayMs = Math.max(0, Math.min(Number(l.loopDelay || 0), 3000));
+
+              layerNodes.push({
+                el: el,
+                startMs: startMs,
+                durMs: durMs,
+                isLoop: isLoop,
+                loopDelayMs: loopDelayMs
+              });
+            });
+
+            runTimeline();
+          }
+
+          function runTimeline(){
+            layerNodes.forEach(function(node){
+              function playOnce(){
+                node.el.style.opacity = '0';
+                setTimeout(function(){
+                  node.el.style.opacity = '1';
+                  setTimeout(function(){
+                    var pausa = node.isLoop ? node.loopDelayMs : 500;
+                    if(pausa > 0) node.el.style.opacity = '0';
+                    setTimeout(playOnce, pausa);
+                  }, node.durMs);
+                }, node.startMs);
+              }
+              playOnce();
+            });
+          }
+
+          buildAllLayers();
+        })();
+        </script></body></html>"""
+}
+
+private fun htmlPlaca(video: String): String {
+    val css = "html,body{margin:0;height:100%;background:transparent;overflow:hidden}" +
+        "video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}" +
+        "video::-webkit-media-controls,video::-webkit-media-controls-enclosure," +
+        "video::-webkit-media-controls-panel,video::-webkit-media-controls-start-playback-button" +
+        "{display:none!important;-webkit-appearance:none}"
+    return """<!DOCTYPE html><html><head>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>$css</style></head><body>
+        <video id="v" src="$video" autoplay loop muted playsinline
+          disablepictureinpicture controlsList="nodownload nofullscreen noremoteplayback"></video>
+        <script>
+        var v=document.getElementById('v'), avisou=false;
+        v.controls=false; v.muted=true;
+        function notificar(){
+          if(!avisou && window.PlacaBridge && PlacaBridge.pronto){
+            avisou=true;
+            PlacaBridge.pronto();
+          }
+        }
+        function tocar(){
+          var p=v.play();
+          if(p && p.then){ p.then(notificar).catch(function(){}); }
+        }
+        v.addEventListener('playing',notificar);
+        v.addEventListener('canplay',tocar);
+        v.addEventListener('pause',tocar);
+        tocar();
+        </script></body></html>"""
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun abrirSheet(
+    ctx: Context,
+    t: Int,
+    itens: List<Item>,
+    eq: Equipados,
+    ocultar: View,
+    fundoSolido: Boolean,
+    aoFechar: () -> Unit
+) {
+    fun atual(): String? = when (t) {
+        0 -> eq.decoracao
+        1 -> eq.efeito
+        2 -> eq.placa
+        3 -> eq.moldura
+        else -> null
+    }
+
+    val podeAplicar = t == 0 || t == 2 || ((t == 1 || t == 3) && eq.lido)
+    val podeNenhum = podeAplicar
+
+    var selecionado: Item? = itens.firstOrNull { it.sku == atual() }
+    val dm = ctx.resources.displayMetrics
+
+    val raiz = LinearLayout(ctx)
+    raiz.orientation = LinearLayout.VERTICAL
+    raiz.setPadding(0, dp(ctx, 10), 0, 0)
+    if (fundoSolido) {
+        val bgSheet = GradientDrawable()
+        bgSheet.cornerRadii = floatArrayOf(
+            dp(ctx, 18).toFloat(), dp(ctx, 18).toFloat(),
+            dp(ctx, 18).toFloat(), dp(ctx, 18).toFloat(),
+            0f, 0f, 0f, 0f
+        )
+        bgSheet.setColor(Color.rgb(24, 25, 29))
+        raiz.background = bgSheet
+    }
+
+    // Cabeçalho com botão voltar no topo esquerdo para trocar outra categoria facilmente
+    val topoBar = FrameLayout(ctx)
+    topoBar.setPadding(dp(ctx, 12), 0, dp(ctx, 12), dp(ctx, 4))
+
+    val btnVoltar = TextView(ctx)
+    btnVoltar.text = "← Categorias"
+    btnVoltar.textSize = 14f
+    btnVoltar.setTextColor(Color.rgb(180, 184, 194))
+    btnVoltar.setPadding(dp(ctx, 6), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6))
+    topoBar.addView(btnVoltar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
+
+    val titulo = TextView(ctx)
+    titulo.text = tituloSheet(t)
+    titulo.textSize = 17f
+    titulo.setTypeface(null, Typeface.BOLD)
+    titulo.setTextColor(Color.WHITE)
+    titulo.gravity = Gravity.CENTER
+    topoBar.addView(titulo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+    raiz.addView(topoBar)
+
+    val alturaPrev = when (t) {
+        0 -> 140
+        1 -> 265
+        2 -> 150
+        3 -> 220
+        else -> 110
+    }
+    val holder = FrameLayout(ctx)
+    holder.clipChildren = false
+    holder.clipToPadding = false
+    val lpHolder = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, alturaPrev))
+    lpHolder.setMargins(0, dp(ctx, 4), 0, 0)
+    raiz.addView(holder, lpHolder)
+
+    var web: WebView? = null
+    var webPlaca: WebView? = null
+    var ultimaPlaca: String? = null
+    var caixa: ImageView? = null
+
+    if (t == 0 || t == 1) {
+        val w = WebView(ctx)
+        w.settings.javaScriptEnabled = true
+        w.settings.domStorageEnabled = true
+        w.settings.loadsImagesAutomatically = true
+        w.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        w.setBackgroundColor(Color.TRANSPARENT)
+        w.isVerticalScrollBarEnabled = false
+        w.isHorizontalScrollBarEnabled = false
+        holder.addView(
+            w,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        web = w
+    } else if (t == 2) {
+        val mock = montarMockPlaca(ctx, holder, eq)
+        caixa = mock.first
+        webPlaca = mock.second
+        webPlaca.addJavascriptInterface(PontePlaca {
+            Utils.mainThread.post {
+                webPlaca?.animate()?.alpha(1f)?.setDuration(120)?.start()
+            }
+        }, "PlacaBridge")
+    } else {
+        val img = ImageView(ctx)
+        val bg = GradientDrawable()
+        bg.cornerRadius = dp(ctx, 12).toFloat()
+        bg.setColor(if (t == 3) corFundoImagem(3) else Color.argb(170, 30, 31, 34))
+        img.background = bg
+        img.outlineProvider = ViewOutlineProvider.BACKGROUND
+        img.clipToOutline = true
+        img.scaleType = ImageView.ScaleType.FIT_CENTER
+        val larg = if (t == 3) 180 else 300
+        val alt = if (t == 3) 210 else 100
+        holder.addView(img, FrameLayout.LayoutParams(dp(ctx, larg), dp(ctx, alt), Gravity.CENTER))
+        caixa = img
+    }
+
+    val nome = TextView(ctx)
+    nome.textSize = 18f
+    nome.setTypeface(null, Typeface.BOLD)
+    nome.setTextColor(Color.WHITE)
+    nome.gravity = Gravity.CENTER
+    nome.setPadding(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), 0)
+    raiz.addView(nome)
+
+    val sub = TextView(ctx)
+    sub.textSize = 13f
+    sub.gravity = Gravity.CENTER
+    sub.setPadding(dp(ctx, 16), dp(ctx, 2), dp(ctx, 16), dp(ctx, 8))
+    raiz.addView(sub)
+
+    val scroll = ScrollView(ctx)
+    val conteudo = LinearLayout(ctx)
+    conteudo.orientation = LinearLayout.VERTICAL
+    conteudo.setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 16))
+    scroll.addView(conteudo)
+    raiz.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+    val botao = TextView(ctx)
+    botao.textSize = 16f
+    botao.setTypeface(null, Typeface.BOLD)
+    botao.setTextColor(Color.WHITE)
+    botao.gravity = Gravity.CENTER
+    val bgBotao = GradientDrawable()
+    bgBotao.cornerRadius = dp(ctx, 8).toFloat()
+    bgBotao.setColor(Color.rgb(88, 101, 242))
+    botao.background = bgBotao
+    botao.setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14))
+    val lpBotao = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT
+    )
+    lpBotao.setMargins(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), dp(ctx, 16))
+    raiz.addView(botao, lpBotao)
+
+    val celulas = HashMap<String, Quadrado>()
+    var celNenhum: Quadrado? = null
+
+    fun pintar() {
+        celNenhum?.background = fundo(ctx, selecionado == null)
+        for (item in itens) {
+            celulas[item.sku]?.background = fundo(ctx, selecionado?.sku == item.sku)
+        }
+    }
+
+    fun atualizarPreview() {
+        val s = selecionado
+        nome.text = s?.nome ?: if (podeNenhum) "Nenhum" else "Toque num item para ver a prévia"
+
+        if (s != null && s.sku == atual()) {
+            sub.text = "✓ Equipado agora"
+            sub.setTextColor(Color.rgb(87, 242, 135))
+        } else if (s != null && s.nitro) {
+            sub.text = "Exclusivo do Nitro"
+            sub.setTextColor(Color.rgb(235, 69, 158))
+        } else {
+            sub.text = ""
+        }
+
+        val html = if (t == 1) {
+            val cfg = s?.let { synchronized(efeitosCache) { efeitosCfg[it.sku] } }
+            val fallback = s?.let { synchronized(efeitosCache) { efeitosCache[it.sku]?.firstOrNull() } }
+            htmlPerfil(eq.avatarUrl, eq.decoracaoAsset, eq.nome, cfg, fallback)
+        } else {
+            htmlDeco(eq.avatarUrl, s?.asset)
+        }
+        web?.loadDataWithBaseURL("https://discord.com", html, "text/html", "utf-8", null)
+
+        if (caixa != null) {
+            val grande = if (s == null) null else if (t == 2) (largos[s.sku] ?: bitmaps[s.sku]) else bitmaps[s.sku]
+            caixa.setImageBitmap(grande)
+        }
+        val wp = webPlaca
+        if (wp != null) {
+            val base = s?.asset?.let { if (it.endsWith("/")) it else "$it/" }
+            if (base != ultimaPlaca) {
+                ultimaPlaca = base
+                wp.animate().cancel()
+                wp.alpha = 0f
+                val htmlPlaca = if (base != null) {
+                    htmlPlaca("https://cdn.discordapp.com/assets/collectibles/${base}asset.webm")
+                } else {
+                    "<html><body style='background:transparent'></body></html>"
+                }
+                wp.loadDataWithBaseURL("https://discord.com", htmlPlaca, "text/html", "utf-8", null)
+            }
+        }
+    }
+
+    fun atualizarBotao() {
+        val mudou = selecionado?.sku != atual()
+        val ativo = podeAplicar && mudou
+        botao.text = if (podeAplicar) "Aplicar" else "Ainda não dá para equipar este tipo"
+        botao.alpha = if (ativo) 1f else 0.45f
+        botao.isEnabled = ativo
+    }
+
+    fun atualizarTudo() {
+        pintar()
+        atualizarPreview()
+        atualizarBotao()
+    }
+
+    botao.setOnClickListener {
+        val s = selecionado
+        val sku = s?.sku
+        when (t) {
+            0 -> enviar(
+                ctx, API,
+                if (sku != null) "{\"avatar_decoration_sku_id\":\"$sku\"}" else "{\"avatar_decoration_sku_id\":null}",
+                if (sku != null) "Decoração trocada!" else "Decoração removida!"
+            ) {
+                eq.decoracao = sku
+                eq.decoracaoAsset = s?.asset
+                atualizarTudo()
+            }
+            1 -> enviar(
+                ctx, "$API/profile", corpoPerfil(sku, eq.moldura),
+                if (sku != null) "Efeito trocado!" else "Efeito removido!"
+            ) {
+                eq.efeito = sku
+                atualizarTudo()
+            }
+            2 -> enviar(
+                ctx, API,
+                if (sku != null) "{\"nameplate_sku_id\":\"$sku\"}" else "{\"nameplate_sku_id\":null}",
+                if (sku != null) "Placa trocada!" else "Placa removida!"
+            ) {
+                eq.placa = sku
+                atualizarTudo()
+            }
+            3 -> enviar(
+                ctx, "$API/profile", corpoPerfil(eq.efeito, sku),
+                if (sku != null) "Moldura trocada!" else "Moldura removida!"
+            ) {
+                eq.moldura = sku
+                atualizarTudo()
+            }
+        }
+    }
+
+    fun celula(item: Item): View {
+        val c = celulaItem(ctx, item)
+        celulas[item.sku] = c
+        c.setOnClickListener {
+            selecionado = item
+            atualizarTudo()
+        }
+        return c
+    }
+
+    fun adicionarGrade(views: List<View>) {
+        for (grupo in views.chunked(3)) {
+            val fileira = LinearLayout(ctx)
+            fileira.orientation = LinearLayout.HORIZONTAL
+            for (c in grupo) {
+                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                lp.setMargins(dp(ctx, 4), dp(ctx, 4), dp(ctx, 4), dp(ctx, 4))
+                fileira.addView(c, lp)
+            }
+            for (k in grupo.size until 3) {
+                val vazio = View(ctx)
+                val lp = LinearLayout.LayoutParams(0, 1, 1f)
+                lp.setMargins(dp(ctx, 4), dp(ctx, 4), dp(ctx, 4), dp(ctx, 4))
+                fileira.addView(vazio, lp)
+            }
+            conteudo.addView(fileira)
+        }
+    }
+
+    val primeiras = mutableListOf<View>()
+    if (podeNenhum) {
+        val n = celulaNenhum(ctx)
+        n.setOnClickListener {
+            selecionado = null
+            atualizarTudo()
+        }
+        celNenhum = n
+        primeiras.add(n)
+    }
+    for (item in itens.filter { !it.nitro }) primeiras.add(celula(item))
+    adicionarGrade(primeiras)
+
+    val nitros = itens.filter { it.nitro }
+    if (nitros.isNotEmpty()) {
+        val cab = TextView(ctx)
+        cab.text = "Exclusivo do Nitro"
+        cab.textSize = 15f
+        cab.setTypeface(null, Typeface.BOLD)
+        cab.setTextColor(Color.WHITE)
+        cab.setPadding(dp(ctx, 8), dp(ctx, 16), dp(ctx, 8), dp(ctx, 4))
+        conteudo.addView(cab)
+        adicionarGrade(nitros.map { celula(it) })
+    }
+
+    aoBaixar = { chave ->
+        if (t != 0 && t != 1 && chave == selecionado?.sku) atualizarPreview()
+    }
+
+    val d = Dialog(ctx)
+    d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+    d.setContentView(raiz)
+    d.window?.setBackgroundDrawable(ColorDrawable(if (fundoSolido) Color.rgb(24, 25, 29) else Color.TRANSPARENT))
+    if (!fundoSolido) {
+        d.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+    }
+    btnVoltar.setOnClickListener { d.dismiss() }
+    d.setOnDismissListener {
+        aoBaixar = null
+        web?.destroy()
+        webPlaca?.destroy()
+        ocultar.visibility = View.VISIBLE
+        aoFechar()
+    }
+    ocultar.visibility = View.INVISIBLE
+    d.show()
+    d.window?.setLayout(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        (dm.heightPixels * 0.93f).toInt()
+    )
+    d.window?.setGravity(Gravity.BOTTOM)
+
+    atualizarTudo()
+
+    if (t == 1) {
+        Utils.threadPool.execute {
+            try {
+                mapaEfeitos()
+            } catch (e: Throwable) {
+                Log.e(TAG, "efeitos: ${e.message}")
+            }
+            Utils.mainThread.post { atualizarPreview() }
+        }
+    }
+}
+
+private fun carregarImagem(img: ImageView, url: String, chave: String) {
+    Utils.threadPool.execute {
+        try {
+            baixar(img, url, chave)
+        } catch (e: Throwable) {
+            Log.e(TAG, "avatar sem prévia: ${e.message} ($url)")
+        }
+    }
+}
+
+private val tiposAvisados = HashSet<Int>()
+
+private fun avisarErro(tipo: Int, msg: String) {
+    Log.e(TAG, msg)
+    val novo = synchronized(tiposAvisados) { tiposAvisados.add(tipo) }
+    if (novo) {
+        Utils.showToast("Prévia falhou (tipo $tipo): ${msg.take(220)}")
+    }
+}
+
+private val efeitosCache = HashMap<String, List<String>>()
+private val efeitosCfg = HashMap<String, String>()
+private var cfgLogado = false
+private var efeitosLido = false
+
+private fun mapaEfeitos(): Map<String, List<String>> {
+    synchronized(efeitosCache) {
+        if (!efeitosLido) {
+            try {
+                val res = Http.Request
+                    .newDiscordRNRequest("https://discord.com/api/v9/user-profile-effects", "GET")
+                    .execute()
+                val arr = JSONObject(res.text()).optJSONArray("profile_effect_configs")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val c = arr.optJSONObject(i) ?: continue
+                        val sku = texto(c, "sku_id") ?: texto(c, "skuId") ?: continue
+                        val links = listOfNotNull(
+                            texto(c, "thumbnailPreviewSrc"),
+                            texto(c, "reducedMotionSrc")
+                        ).map { normalizarUrlEfeito(it) }.filter { it.startsWith("http") }
+                        if (links.isNotEmpty()) efeitosCache[sku] = links
+
+                        val camadasFx = c.optJSONArray("effects") ?: c.optJSONObject("profile_effect")?.optJSONArray("effects")
+                        if (camadasFx != null) {
+                            efeitosCfg[sku] = camadasFx.toString()
+                            for (j in 0 until camadasFx.length()) {
+                                val fxObj = camadasFx.optJSONObject(j) ?: continue
+                                var uSrc = texto(fxObj, "src") ?: texto(fxObj, "loopSrc") ?: texto(fxObj, "introSrc")
+                                if (uSrc.isNullOrBlank()) {
+                                    val randArr = fxObj.optJSONArray("randomizedSources")
+                                    if (randArr != null && randArr.length() > 0) {
+                                        uSrc = randArr.optString(0, "")
+                                    }
+                                }
+                                if (!uSrc.isNullOrBlank()) {
+                                    val norm = normalizarUrlEfeito(uSrc)
+                                    val atualLista = efeitosCache[sku]?.toMutableList() ?: mutableListOf()
+                                    if (!atualLista.contains(norm)) {
+                                        atualLista.add(norm)
+                                        efeitosCache[sku] = atualLista
+                                    }
+                                }
+                            }
+                            if (!cfgLogado) {
+                                cfgLogado = true
+                                Log.d(TAG, "cfg efeito $sku: ${c.toString().take(1500)}")
+                            }
+                        }
+                    }
+                }
+            } finally {
+                efeitosLido = true
+            }
+        }
+        return efeitosCache
+    }
+}
+
+private fun carregarProduto(img: ImageView, item: Item) {
+    Utils.threadPool.execute {
+        if (item.tipo == 3 && item.camadas.isNotEmpty()) {
+            try {
+                val imgs = HashMap<String, Bitmap>()
+                var erroCamada: String? = null
+                for (c in item.camadas) {
+                    val u = urlCamada(item.sku, c.id)
+                    try {
+                        imgs[c.id] = obterBitmap(u, 700)
+                    } catch (e: Throwable) {
+                        erroCamada = "${e.message} ($u)"
+                        Log.e(TAG, "camada falhou: $erroCamada")
+                    }
+                }
+                if (imgs.isEmpty()) {
+                    avisarErro(3, erroCamada ?: "sem imagens nas camadas de ${item.nome}")
+                    return@execute
+                }
+                val composto = comporMoldura(item, imgs)
+                bitmaps[item.sku] = composto
+                Utils.mainThread.post {
+                    img.setImageBitmap(composto)
+                    aoBaixar?.invoke(item.sku)
+                }
+            } catch (e: Throwable) {
+                avisarErro(3, e.message ?: "erro ao montar a moldura")
+            }
+            return@execute
+        }
+
+        val urls = mutableListOf<String>()
+        var erro: String? = null
+
+        try {
+            if (item.tipo == 1) mapaEfeitos()[item.sku]?.let { urls.addAll(it) }
+        } catch (e: Throwable) {
+            erro = "lista de efeitos: ${e.message}"
+        }
+        if (item.tipo == 2 && item.asset != null) {
+            val base = if (item.asset.endsWith("/")) item.asset else "${item.asset}/"
+            urls.add("https://cdn.discordapp.com/assets/collectibles/${base}static.png")
+        }
+
+        try {
+            urls.addAll(urlsProdutoApi(item.sku))
+        } catch (e: Throwable) {
+            erro = "produto ${item.sku}: ${e.message}"
+        }
+
+        if (item.tipo == 3 && item.asset != null) {
+            val base = if (item.asset.endsWith("/")) item.asset else "${item.asset}/"
+            urls.add("https://cdn.discordapp.com/assets/collectibles/${base}static.png")
+            urls.add("https://cdn.discordapp.com/assets/collectibles/${base}asset.png")
+        }
+
+        if (urls.isEmpty()) {
+            avisarErro(item.tipo, "sem link (asset=${item.asset}) ${item.nome}. ${erro ?: ""}")
+            return@execute
+        }
+
+        for (u in urls.distinct()) {
+            try {
+                baixar(img, u, item.sku, item.tipo == 2)
+                return@execute
+            } catch (e: Throwable) {
+                erro = "${e.message} ($u)"
+                Log.e(TAG, "falhou tipo=${item.tipo}: $erro")
+            }
+        }
+        avisarErro(item.tipo, erro ?: "erro desconhecido")
+    }
+}
+
+private fun urlCamada(sku: String, idCamada: String): String =
+    "https://cdn.discordapp.com/media/v1/collectibles-shop/$sku/$idCamada/static"
+
+private fun lerMedida(d: JSONObject, sufixo: String, padrao: Int): Int {
+    val ks = d.keys()
+    while (ks.hasNext()) {
+        val k = ks.next()
+        if (k.endsWith(sufixo) && !d.isNull(k)) {
+            val v = d.optInt(k, -1)
+            if (v > 0) return v
+        }
+    }
+    return padrao
+}
+
+private fun comporMoldura(item: Item, imgs: Map<String, Bitmap>): Bitmap {
+    val w = 400
+    val h = 520
+    val saida = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val cv = Canvas(saida)
+    val pimg = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    val ref = item.medidas[0].toFloat().coerceAtLeast(1f)
+    val k = w / ref
+    val topo = item.medidas[1] * k
+    val base = h - item.medidas[2] * k
+    val lado = item.medidas[3] * k
+
+    fun desenhar(c: Camada) {
+        val b = imgs[c.id] ?: return
+        val altura = b.height * (w.toFloat() / b.width)
+        val y = if (c.ancora == "bottom") h - altura else 0f
+        cv.drawBitmap(b, null, RectF(0f, y, w.toFloat(), y + altura), pimg)
+    }
+
+    for (c in item.camadas) if (c.ordem == "back") desenhar(c)
+
+    val pc = Paint(Paint.ANTI_ALIAS_FLAG)
+    val raio = 18f
+    pc.color = Color.rgb(43, 45, 49)
+    cv.drawRoundRect(RectF(lado, topo, w - lado, base), raio, raio, pc)
+    val faixa = topo + (base - topo) * 0.30f
+    pc.color = Color.rgb(30, 31, 34)
+    cv.drawRoundRect(RectF(lado, topo, w - lado, faixa), raio, raio, pc)
+    val larg = w - 2 * lado
+    val cx = lado + larg * 0.22f
+    pc.color = Color.rgb(43, 45, 49)
+    cv.drawCircle(cx, faixa, larg * 0.135f, pc)
+    pc.color = Color.rgb(80, 84, 92)
+    cv.drawCircle(cx, faixa, larg * 0.11f, pc)
+    pc.color = Color.argb(150, 90, 93, 102)
+    val y1 = faixa + larg * 0.17f
+    cv.drawRoundRect(RectF(lado + larg * 0.08f, y1, lado + larg * 0.55f, y1 + 14f), 7f, 7f, pc)
+    cv.drawRoundRect(RectF(lado + larg * 0.08f, y1 + 26f, lado + larg * 0.38f, y1 + 40f), 7f, 7f, pc)
+
+    for (c in item.camadas) if (c.ordem != "back") desenhar(c)
+    return saida
+}
+
+private fun urlsProdutoApi(sku: String): List<String> {
+    val res = Http.Request
+        .newDiscordRNRequest("https://discord.com/api/v9/collectibles-products/$sku?locale=pt-BR", "GET")
+        .execute()
+    val bruto = res.text()
+    val itens = JSONObject(bruto).optJSONArray("items") ?: JSONArray()
+    val achados = mutableListOf<String>()
+    for (i in 0 until itens.length()) {
+        val d = itens.optJSONObject(i) ?: continue
+        texto(d, "thumbnailPreviewSrc")?.let { achados.add(it) }
+        texto(d, "reducedMotionSrc")?.let { achados.add(it) }
+        val chaves = d.keys()
+        while (chaves.hasNext()) {
+            val k = chaves.next()
+            val v = texto(d, k) ?: continue
+            val parece = k.contains("src", true) || k.contains("thumbnail", true) || k.contains("preview", true)
+            if (parece) achados.add(v)
+        }
+    }
+    val diretos = achados.map { normalizarUrlEfeito(it) }.filter { it.startsWith("http") }.distinct()
+    if (diretos.isNotEmpty()) return diretos
+
+    val todos = mutableListOf<String>()
+    varrerUrls(JSONObject(bruto), todos)
+    return todos.map { normalizarUrlEfeito(it) }.distinct()
+}
+
+private fun varrerUrls(v: Any?, out: MutableList<String>) {
+    when (v) {
+        is JSONObject -> {
+            val ks = v.keys()
+            while (ks.hasNext()) varrerUrls(v.opt(ks.next()), out)
+        }
+        is JSONArray -> {
+            for (i in 0 until v.length()) varrerUrls(v.opt(i), out)
+        }
+        is String -> {
+            val u = v.lowercase()
+            val imagem = u.contains(".png") || u.contains(".webp") || u.contains(".jpg") ||
+                u.contains(".jpeg") || u.contains("/assets/")
+            val video = u.contains(".mp4") || u.contains(".webm")
+            if (v.startsWith("http") && imagem && !video) out.add(v)
+        }
+    }
+}
+
+private fun recorteQuadrado(bmp: Bitmap): Bitmap {
+    try {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= h || h <= 0) return bmp
+        val altura = 48
+        val pw = ((w.toFloat() / h) * altura).toInt().coerceAtLeast(altura)
+        val peq = Bitmap.createScaledBitmap(bmp, pw, altura, true)
+        val px = IntArray(pw * altura)
+        peq.getPixels(px, 0, pw, 0, 0, pw, altura)
+        val col = FloatArray(pw)
+        for (y in 0 until altura) {
+            for (x in 0 until pw) {
+                val c = px[y * pw + x]
+                val a = Color.alpha(c) / 255f
+                val lum = (Color.red(c) + Color.green(c) + Color.blue(c)) / 765f
+                col[x] += a * lum
+            }
+        }
+        var soma = 0f
+        for (x in 0 until altura) soma += col[x]
+        var melhor = soma
+        var inicio = 0
+        for (x in 1..(pw - altura)) {
+            soma += col[x + altura - 1] - col[x - 1]
+            if (soma >= melhor) {
+                melhor = soma
+                inicio = x
+            }
+        }
+        val ox = ((inicio.toFloat() / pw) * w).toInt().coerceIn(0, w - h)
+        return Bitmap.createBitmap(bmp, ox, 0, h, h)
+    } catch (e: Throwable) {
+        return bmp
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+private fun montarMockPlaca(ctx: Context, holder: FrameLayout, eq: Equipados): Pair<ImageView, WebView> {
+    val col = LinearLayout(ctx)
+    col.orientation = LinearLayout.VERTICAL
+    val larg = minOf(ctx.resources.displayMetrics.widthPixels - dp(ctx, 48), dp(ctx, 340))
+
+    fun esqueleto(): View {
+        val l = LinearLayout(ctx)
+        l.orientation = LinearLayout.HORIZONTAL
+        l.gravity = Gravity.CENTER_VERTICAL
+        l.alpha = 0.55f
+        val bolinha = View(ctx)
+        val bg1 = GradientDrawable()
+        bg1.shape = GradientDrawable.OVAL
+        bg1.setColor(Color.argb(160, 90, 93, 102))
+        bolinha.background = bg1
+        val lp1 = LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36))
+        lp1.setMargins(dp(ctx, 12), 0, 0, 0)
+        l.addView(bolinha, lp1)
+        val barra = View(ctx)
+        val bg2 = GradientDrawable()
+        bg2.cornerRadius = dp(ctx, 6).toFloat()
+        bg2.setColor(Color.argb(160, 90, 93, 102))
+        barra.background = bg2
+        val lp2 = LinearLayout.LayoutParams(dp(ctx, 120), dp(ctx, 12))
+        lp2.setMargins(dp(ctx, 12), 0, 0, 0)
+        l.addView(barra, lp2)
+        return l
+    }
+
+    col.addView(esqueleto(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 36)))
+
+    val linha = FrameLayout(ctx)
+    val bgLinha = GradientDrawable()
+    bgLinha.cornerRadius = dp(ctx, 10).toFloat()
+    bgLinha.setColor(Color.argb(190, 24, 20, 40))
+    linha.background = bgLinha
+    linha.outlineProvider = ViewOutlineProvider.BACKGROUND
+    linha.clipToOutline = true
+
+    val banner = ImageView(ctx)
+    banner.scaleType = ImageView.ScaleType.CENTER_CROP
+    linha.addView(
+        banner,
+        FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+    )
+
+    val video = WebView(ctx)
+    video.alpha = 0f
+    video.setBackgroundColor(Color.TRANSPARENT)
+    video.isVerticalScrollBarEnabled = false
+    video.isHorizontalScrollBarEnabled = false
+    video.settings.javaScriptEnabled = true
+    video.settings.mediaPlaybackRequiresUserGesture = false
+    video.isFocusable = false
+    video.isClickable = false
+    video.setOnTouchListener { _, _ -> true }
+    linha.addView(
+        video,
+        FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+    )
+
+    val pilha = FrameLayout(ctx)
+    val av = ImageView(ctx)
+    val bgAv = GradientDrawable()
+    bgAv.shape = GradientDrawable.OVAL
+    bgAv.setColor(Color.rgb(80, 84, 92))
+    av.background = bgAv
+    av.outlineProvider = ViewOutlineProvider.BACKGROUND
+    av.clipToOutline = true
+    av.scaleType = ImageView.ScaleType.CENTER_CROP
+    val meuAvatar = eq.avatar
+    if (meuAvatar != null) av.setImageBitmap(meuAvatar)
+    pilha.addView(av, FrameLayout.LayoutParams(dp(ctx, 40), dp(ctx, 40), Gravity.CENTER))
+    val decoBmp = eq.decoracao?.let { bitmaps[it] }
+    if (decoBmp != null) {
+        val d = ImageView(ctx)
+        d.scaleType = ImageView.ScaleType.FIT_CENTER
+        d.setImageBitmap(decoBmp)
+        pilha.addView(d, FrameLayout.LayoutParams(dp(ctx, 48), dp(ctx, 48)))
+    }
+    val lpPilha = FrameLayout.LayoutParams(dp(ctx, 48), dp(ctx, 48), Gravity.CENTER_VERTICAL or Gravity.START)
+    lpPilha.setMargins(dp(ctx, 8), 0, 0, 0)
+    linha.addView(pilha, lpPilha)
+
+    val nome = TextView(ctx)
+    nome.text = eq.nome ?: "Você"
+    nome.textSize = 16f
+    nome.setTypeface(null, Typeface.BOLD)
+    nome.setTextColor(Color.WHITE)
+    val lpNome = FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        Gravity.CENTER_VERTICAL or Gravity.START
+    )
+    lpNome.setMargins(dp(ctx, 66), 0, 0, 0)
+    linha.addView(nome, lpNome)
+
+    val lpLinha = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 56))
+    lpLinha.setMargins(0, dp(ctx, 6), 0, dp(ctx, 6))
+    col.addView(linha, lpLinha)
+
+    col.addView(esqueleto(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 36)))
+
+    holder.addView(
+        col,
+        FrameLayout.LayoutParams(larg, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+    )
+    return Pair(banner, video)
+}
+
+private fun obterBitmap(url: String, maxLarg: Int = 512): Bitmap {
+    val con = URL(url).openConnection() as HttpURLConnection
+    con.setRequestProperty(
+        "User-Agent",
+        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+    )
+    con.setRequestProperty("Accept", "image/*")
+    con.connectTimeout = 15000
+    con.readTimeout = 15000
+    val codigo = con.responseCode
+    if (codigo !in 200..299) throw RuntimeException("HTTP $codigo")
+    val bytes = con.inputStream.use { it.readBytes() }
+
+    val limites = BitmapFactory.Options()
+    limites.inJustDecodeBounds = true
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, limites)
+    if (limites.outWidth <= 0) throw RuntimeException("formato de imagem não suportado")
+    var amostra = 1
+    while (limites.outWidth / amostra > maxLarg) amostra *= 2
+    val op = BitmapFactory.Options()
+    op.inSampleSize = amostra
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, op)
+        ?: throw RuntimeException("não consegui decodificar a imagem")
+}
+
+private fun baixar(img: ImageView, url: String, chave: String, placa: Boolean = false) {
+    val bmp = obterBitmap(url)
+    val mostrar = if (placa) recorteQuadrado(bmp) else bmp
+    if (placa) largos[chave] = bmp
+    bitmaps[chave] = mostrar
+    Utils.mainThread.post {
+        img.setImageBitmap(mostrar)
+        aoBaixar?.invoke(chave)
+    }
+}
+
+private fun lerEquipados(): Equipados {
+    val eq = Equipados()
+    try {
+        val me = JSONObject(Http.Request.newDiscordRNRequest(API, "GET").execute().text())
+        val id = texto(me, "id") ?: return eq
+
+        val hash = texto(me, "avatar")
+        if (hash != null) eq.avatarUrl = "https://cdn.discordapp.com/avatars/$id/$hash.png?size=256"
+        eq.nome = texto(me, "global_name") ?: texto(me, "username")
+        val dec = me.optJSONObject("avatar_decoration_data")
+        if (dec != null) {
+            eq.decoracao = texto(dec, "sku_id")
+            eq.decoracaoAsset = texto(dec, "asset")
+        }
+        val placaObj = me.optJSONObject("collectibles")?.optJSONObject("nameplate")
+        if (placaObj != null) eq.placa = texto(placaObj, "sku_id")
+
+        val res = Http.Request
+            .newDiscordRNRequest(
+                "$BASE/$id/profile?type=account_popout&with_mutual_guilds=false" +
+                    "&with_mutual_friends=false&with_mutual_friends_count=false",
+                "GET"
+            )
+            .execute()
+        val raiz = JSONTokener(res.text()).nextValue()
+        val perfil = (raiz as? JSONObject)?.optJSONObject("user_profile") ?: return eq
+
+        val efeito = perfil.optJSONObject("profile_effect")
+        if (efeito != null) eq.efeito = texto(efeito, "sku_id")
+
+        val lista = perfil.optJSONArray("collectibles")
+        if (lista != null) {
+            for (i in 0 until lista.length()) {
+                val c = lista.optJSONObject(i) ?: continue
+                val sku = texto(c, "sku_id") ?: continue
+                val tipo = c.optInt("type", -1)
+                if (tipo == 1) eq.efeito = sku
+                if (tipo == 3) eq.moldura = sku
+                if (tipo == 2) eq.placa = sku
+            }
+        }
+        eq.lido = true
+    } catch (_: Throwable) {
+    }
+    return eq
+}
+
+private fun corpoPerfil(efeito: String?, moldura: String?): String {
+    val ids = JSONArray()
+    if (moldura != null) ids.put(moldura)
+    if (efeito != null) ids.put(efeito)
+    return JSONObject().put("collectibles_sku_ids", ids).toString()
+}
+
+private fun pedir(url: String, corpo: String, chave: String?, rqtoken: String?) {
+    val req = Http.Request.newDiscordRNRequest(url, "PATCH")
+        .setHeader("Content-Type", "application/json")
+    if (chave != null) req.setHeader("X-Captcha-Key", chave)
+    if (rqtoken != null) req.setHeader("X-Captcha-Rqtoken", rqtoken)
+    req.executeWithBody(corpo).assertOk()
+}
+
+private fun enviar(ctx: Context, url: String, corpo: String, sucesso: String, aoSucesso: () -> Unit) {
+    Utils.threadPool.execute {
+        try {
+            pedir(url, corpo, null, null)
+            Utils.showToast(sucesso)
+            Utils.mainThread.post { aoSucesso() }
+        } catch (e: Throwable) {
+            val captcha = lerCaptcha(e.message)
+            if (captcha != null) {
+                Utils.mainThread.post { mostrarCaptcha(ctx, captcha, url, corpo, sucesso, aoSucesso) }
+            } else {
+                Utils.showToast("Falhou: ${e.message?.take(200)}")
+            }
+        }
+    }
+}
+
+private fun lerCaptcha(msg: String?): Captcha? {
+    if (msg == null) return null
+    val i = msg.indexOf('{')
+    if (i < 0) return null
+    return try {
+        val o = JSONObject(msg.substring(i))
+        val key = texto(o, "captcha_sitekey")
+        if (key == null) null else Captcha(key, texto(o, "captcha_rqdata"), texto(o, "captcha_rqtoken"))
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun mostrarCaptcha(
+    ctx: Context,
+    c: Captcha,
+    url: String,
+    corpo: String,
+    sucesso: String,
+    aoSucesso: () -> Unit
+) {
+    val web = WebView(ctx)
+    web.settings.javaScriptEnabled = true
+    web.settings.domStorageEnabled = true
+
+    var dialogo: AlertDialog? = null
+    web.addJavascriptInterface(Ponte { token ->
+        Utils.mainThread.post { dialogo?.dismiss() }
+        Utils.threadPool.execute {
+            try {
+                pedir(url, corpo, token, c.rqtoken)
+                Utils.showToast(sucesso)
+                Utils.mainThread.post { aoSucesso() }
+            } catch (e: Throwable) {
+                Utils.showToast("Falhou: ${e.message?.take(200)}")
+            }
+        }
+    }, "Ponte")
+
+    val dados = if (c.rqdata != null) {
+        "try { hcaptcha.setData(id, {rqdata: ${JSONObject.quote(c.rqdata)}}); } catch (e) {}"
+    } else {
+        ""
+    }
+    val html = """
+        <!DOCTYPE html><html><head>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <script src="https://js.hcaptcha.com/1/api.js?render=explicit&onload=iniciar" async defer></script>
+        <script>
+        function iniciar() {
+          var id = hcaptcha.render('caixa', {
+            sitekey: ${JSONObject.quote(c.sitekey)},
+            callback: function (t) { Ponte.token(t); }
+          });
+          $dados
+        }
+        </script></head>
+        <body style="margin:0;padding-top:16px;display:flex;justify-content:center">
+        <div id="caixa"></div></body></html>
+    """.trimIndent()
+    web.loadDataWithBaseURL("https://discord.com", html, "text/html", "utf-8", null)
+
+    val caixa = LinearLayout(ctx)
+    caixa.addView(
+        web,
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, ALTURA_CAPTCHA_DP))
+    )
+    dialogo = AlertDialog.Builder(ctx)
+        .setTitle("Resolva o captcha")
+        .setView(caixa)
+        .setNegativeButton("Cancelar", null)
+        .show()
+}
+
+private fun coletar(v: Any?, out: MutableList<Item>) {
+    if (v is JSONArray) {
+        for (i in 0 until v.length()) coletar(v.opt(i), out)
+    } else if (v is JSONObject) {
+        val itens = v.optJSONArray("items")
+        if (itens != null) {
+            val nome = texto(v, "name")
+            for (i in 0 until itens.length()) {
+                val d = itens.optJSONObject(i) ?: continue
+                val sku = texto(d, "sku_id") ?: continue
+                val label = texto(d, "label")
+                val titulo = if (nome != null && label != null && itens.length() > 1) {
+                    "$nome - $label"
+                } else {
+                    nome ?: label ?: sku
+                }
+                val camadas = mutableListOf<Camada>()
+                val ls = d.optJSONArray("layers")
+                if (ls != null) {
+                    for (j in 0 until ls.length()) {
+                        val l = ls.optJSONObject(j) ?: continue
+                        val lid = texto(l, "id") ?: continue
+                        camadas.add(Camada(lid, texto(l, "order") ?: "front", texto(l, "anchor") ?: "top"))
+                    }
+                }
+                val medidas = intArrayOf(
+                    lerMedida(d, "_width", 1200),
+                    lerMedida(d, "_top", 304),
+                    lerMedida(d, "_bottom", 212),
+                    lerMedida(d, "_horizontal", 56)
+                )
+                if (out.none { it.sku == sku }) {
+                    out.add(
+                        Item(sku, titulo, d.optInt("type", -1), texto(d, "asset"), ehNitro(titulo), camadas, medidas)
+                    )
+                }
+            }
+        }
+        val chaves = v.keys()
+        while (chaves.hasNext()) {
+            val k = chaves.next()
+            if (k != "items") coletar(v.opt(k), out)
+        }
     }
 }
