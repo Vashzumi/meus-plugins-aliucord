@@ -178,7 +178,9 @@ private var aoBaixar: ((String) -> Unit)? = null
 private val NOMES_NITRO = listOf(
     "disxcore",
     "fumaça",
-    "interface de usuário futurista"
+    "interface de usuário futurista",
+    "ciberespaço",
+    "cyberspace"
 )
 
 private fun ehNitro(nome: String): Boolean = NOMES_NITRO.any { nome.contains(it, ignoreCase = true) }
@@ -186,7 +188,7 @@ private fun ehNitro(nome: String): Boolean = NOMES_NITRO.any { nome.contains(it,
 class PluginPage : SettingsPage() {
     override fun onViewBound(view: View) {
         super.onViewBound(view)
-        setActionBarTitle("Trocar decoração")
+        setActionBarTitle("Alterar decorações")
         carregarMenu(view.context, linearLayout, false)
     }
 }
@@ -386,16 +388,44 @@ private fun fundo(ctx: Context, selecionado: Boolean): GradientDrawable {
     return g
 }
 
+// Ícone "proibido" (círculo com barra), desenhado em vez do caractere ⊘ para poder ficar grande
+class IconeNenhum(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init {
+        p.color = Color.rgb(190, 192, 198)
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        p.strokeWidth = w * 0.09f
+        val cx = w / 2f
+        val cy = height / 2f
+        val r = w / 2f - p.strokeWidth
+        canvas.drawCircle(cx, cy, r, p)
+        val d = r * 0.707f
+        canvas.drawLine(cx - d, cy - d, cx + d, cy + d, p)
+    }
+}
+
 private fun celulaNenhum(ctx: Context): Quadrado {
     val f = Quadrado(ctx)
     f.background = fundo(ctx, false)
+    val col = LinearLayout(ctx)
+    col.orientation = LinearLayout.VERTICAL
+    col.gravity = Gravity.CENTER
+    col.addView(IconeNenhum(ctx), LinearLayout.LayoutParams(dp(ctx, 44), dp(ctx, 44)))
     val t = TextView(ctx)
-    t.text = "⊘\nNenhum"
+    t.text = "Nenhum"
     t.gravity = Gravity.CENTER
-    t.textSize = 13f
+    t.textSize = 15f
     t.setTextColor(Color.rgb(190, 192, 198))
+    t.setPadding(0, dp(ctx, 8), 0, 0)
+    col.addView(t)
     f.addView(
-        t,
+        col,
         FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
@@ -1690,6 +1720,11 @@ private fun enviarVarios(
                     return@execute
                 }
                 Log.e(TAG, "recusado: $url $corpo -> ${e.message}")
+                // limite de trocas: o formato está certo; insistir só piora, então para aqui
+                if (e.message?.contains("RATE_LIMIT") == true) {
+                    Utils.showToast("Você trocou rápido demais. Espere um pouco e tente de novo.")
+                    return@execute
+                }
                 erros.append("• ").append(url).append("\n").append(corpo)
                     .append("\n→ ").append((e.message ?: "?").take(700)).append("\n\n")
             }
