@@ -41,7 +41,7 @@ subprojects {
         author("Vashzumi", 478752600443846656L, hyperlink = true)
 
         // TODO: Change to your repository
-        github("https://github.com/Vashzumi/meus-plugins-aliucord.")
+        github("https://github.com/Vashzumi/meus-plugins-aliucord")
     }
 
     configure<KtlintExtension> {
