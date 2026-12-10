@@ -38,10 +38,10 @@ subprojects {
 
     configure<AliucordExtension> {
         // TODO: Change to your name and user ID
-        author("yournamehere", 0L, hyperlink = true)
+        author("Vashzumi", 478752600443846656L, hyperlink = true)
 
         // TODO: Change to your repository
-        github("https://github.com/Aliucord/plugins-template")
+        github("https://github.com/Vashzumi/meus-plugins-aliucord.")
     }
 
     configure<KtlintExtension> {
