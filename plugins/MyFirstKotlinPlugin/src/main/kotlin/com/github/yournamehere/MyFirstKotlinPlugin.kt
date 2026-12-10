@@ -30,7 +30,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.core.graphics.PathParser
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
 import com.aliucord.Http
@@ -55,7 +54,6 @@ private const val API = "$BASE/@me"
 private const val TAG = "TrocarDecoracao"
 
 private const val ALTURA_CAPTCHA_DP = 360
-private const val NITRO_PATH = ""
 
 @AliucordPlugin(requiresRestart = false)
 class MyFirstKotlinPlugin : Plugin() {
@@ -122,52 +120,42 @@ class Quadrado(ctx: Context) : FrameLayout(ctx) {
     }
 }
 
+// Contornos da logo oficial do Nitro (coordenadas de 0 a 1 dentro do círculo; preenchimento par-ímpar)
+private val NITRO_CONTORNOS = arrayOf(
+    floatArrayOf(0.5798f, 0.7492f, 0.5508f, 0.7507f, 0.5218f, 0.7482f, 0.4734f, 0.7352f, 0.4395f, 0.7215f, 0.4008f, 0.6948f, 0.3879f, 0.6831f, 0.3680f, 0.6621f, 0.3458f, 0.6315f, 0.3363f, 0.6124f, 0.3284f, 0.5911f, 0.3153f, 0.5674f, 0.3105f, 0.5641f, 0.3056f, 0.5628f, 0.2782f, 0.5621f, 0.2734f, 0.5601f, 0.2686f, 0.5556f, 0.2632f, 0.5444f, 0.2571f, 0.5234f, 0.2510f, 0.4863f, 0.2469f, 0.4685f, 0.2478f, 0.4589f, 0.2524f, 0.4540f, 0.2589f, 0.4521f, 0.3056f, 0.4516f, 0.3105f, 0.4506f, 0.3153f, 0.4478f, 0.3208f, 0.4411f, 0.3295f, 0.4266f, 0.3421f, 0.3944f, 0.3431f, 0.3863f, 0.3395f, 0.3802f, 0.3331f, 0.3778f, 0.2427f, 0.3778f, 0.2363f, 0.3766f, 0.2309f, 0.3734f, 0.2273f, 0.3685f, 0.2245f, 0.3605f, 0.2141f, 0.3024f, 0.2070f, 0.2782f, 0.2073f, 0.2706f, 0.2105f, 0.2661f, 0.2153f, 0.2640f, 0.2218f, 0.2634f, 0.5379f, 0.2634f, 0.5766f, 0.2656f, 0.6250f, 0.2765f, 0.6653f, 0.2925f, 0.6847f, 0.3034f, 0.7098f, 0.3218f, 0.7444f, 0.3568f, 0.7675f, 0.3911f, 0.7717f, 0.3992f, 0.7814f, 0.4250f, 0.7927f, 0.4670f, 0.7951f, 0.4798f, 0.7964f, 0.5105f, 0.7944f, 0.5399f, 0.7804f, 0.5911f, 0.7725f, 0.6121f, 0.7675f, 0.6218f, 0.7415f, 0.6605f, 0.7169f, 0.6861f, 0.7010f, 0.6992f, 0.6847f, 0.7105f, 0.6589f, 0.7256f, 0.6298f, 0.7362f),
+    floatArrayOf(0.5573f, 0.6363f, 0.5798f, 0.6343f, 0.5927f, 0.6303f, 0.6153f, 0.6193f, 0.6298f, 0.6102f, 0.6508f, 0.5911f, 0.6635f, 0.5718f, 0.6783f, 0.5379f, 0.6810f, 0.5218f, 0.6809f, 0.4927f, 0.6777f, 0.4750f, 0.6621f, 0.4400f, 0.6508f, 0.4229f, 0.6339f, 0.4073f, 0.6121f, 0.3927f, 0.5855f, 0.3815f, 0.5637f, 0.3785f, 0.5379f, 0.3788f, 0.5218f, 0.3817f, 0.4944f, 0.3934f, 0.4702f, 0.4104f, 0.4577f, 0.4234f, 0.4395f, 0.4503f, 0.4349f, 0.4605f, 0.4276f, 0.4911f, 0.4276f, 0.5185f, 0.4304f, 0.5363f, 0.4377f, 0.5605f, 0.4555f, 0.5879f, 0.4685f, 0.6026f, 0.4908f, 0.6185f, 0.5202f, 0.6324f, 0.5363f, 0.6357f),
+    floatArrayOf(0.5621f, 0.5670f, 0.5524f, 0.5678f, 0.5427f, 0.5660f, 0.5250f, 0.5584f, 0.5153f, 0.5521f, 0.5073f, 0.5440f, 0.5021f, 0.5363f, 0.4975f, 0.5234f, 0.4952f, 0.5105f, 0.4957f, 0.4992f, 0.4994f, 0.4847f, 0.5039f, 0.4750f, 0.5102f, 0.4669f, 0.5169f, 0.4604f, 0.5234f, 0.4562f, 0.5427f, 0.4481f, 0.5524f, 0.4461f, 0.5605f, 0.4464f, 0.5685f, 0.4487f, 0.5863f, 0.4570f, 0.5944f, 0.4627f, 0.6008f, 0.4700f, 0.6056f, 0.4782f, 0.6108f, 0.4911f, 0.6131f, 0.5024f, 0.6129f, 0.5137f, 0.6107f, 0.5234f, 0.6045f, 0.5379f, 0.5992f, 0.5464f, 0.5879f, 0.5559f)
+)
+
+// Selo do Nitro: bolinha preta com a logo oficial em branco (desenhada a partir dos contornos acima)
 class NitroSelo(ctx: Context) : View(ctx) {
     private val pFundo = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pTraco = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pPonto = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pLogo = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val limites = RectF()
-    private val logo: Path? = try {
-        if (NITRO_PATH.isBlank()) null else PathParser.createPathFromPathData(NITRO_PATH)
-    } catch (e: Throwable) {
-        Log.e(TAG, "NITRO_PATH inválido: ${e.message}")
-        null
-    }
+    private val logo = Path()
 
     init {
         pFundo.color = Color.BLACK
-        pTraco.color = Color.WHITE
-        pTraco.style = Paint.Style.STROKE
-        pTraco.strokeCap = Paint.Cap.ROUND
-        pPonto.color = Color.WHITE
         pLogo.color = Color.WHITE
         pLogo.style = Paint.Style.FILL
-        logo?.computeBounds(limites, true)
+        logo.fillType = Path.FillType.EVEN_ODD
+        for (c in NITRO_CONTORNOS) {
+            logo.moveTo(c[0], c[1])
+            var k = 2
+            while (k + 1 < c.size) {
+                logo.lineTo(c[k], c[k + 1])
+                k += 2
+            }
+            logo.close()
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
-        val cx = w / 2f
-        val cy = height / 2f
-        canvas.drawCircle(cx, cy, w / 2f, pFundo)
-
-        val p = logo
-        if (p != null && limites.width() > 0f && limites.height() > 0f) {
-            val s = (w * 0.58f) / maxOf(limites.width(), limites.height())
-            canvas.save()
-            canvas.translate(cx - limites.centerX() * s, cy - limites.centerY() * s)
-            canvas.scale(s, s)
-            canvas.drawPath(p, pLogo)
-            canvas.restore()
-            return
-        }
-
-        pTraco.strokeWidth = w * 0.12f
-        val r = w * 0.26f
-        canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -35f, 285f, false, pTraco)
-        canvas.drawLine(cx - r - w * 0.1f, cy - r * 0.2f, cx - r * 0.2f, cy - r * 0.2f, pTraco)
-        canvas.drawCircle(cx + r * 0.15f, cy + r * 0.05f, w * 0.07f, pPonto)
+        canvas.drawCircle(w / 2f, height / 2f, w / 2f, pFundo)
+        canvas.save()
+        canvas.scale(w, w)
+        canvas.drawPath(logo, pLogo)
+        canvas.restore()
     }
 }
 
@@ -180,7 +168,9 @@ private val NOMES_NITRO = listOf(
     "fumaça",
     "interface de usuário futurista",
     "ciberespaço",
-    "cyberspace"
+    "cyberspace",
+    "relíquia de impulso",
+    "reliquia de impulso"
 )
 
 private fun ehNitro(nome: String): Boolean = NOMES_NITRO.any { nome.contains(it, ignoreCase = true) }
