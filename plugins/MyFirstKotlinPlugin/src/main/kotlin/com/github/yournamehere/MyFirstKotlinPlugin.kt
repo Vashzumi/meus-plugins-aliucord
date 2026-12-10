@@ -915,9 +915,9 @@ private fun abrirSheet(
         val s = selecionado
         val sku = s?.sku
         when (t) {
-            0 -> enviar(
-                ctx, API,
-                if (sku != null) "{\"avatar_decoration_sku_id\":\"$sku\"}" else "{\"avatar_decoration_sku_id\":null}",
+            0 -> enviarVarios(
+                ctx, corposDecoracao(sku, s?.asset),
+                { decoracaoAtual() }, sku,
                 if (sku != null) "Decoração trocada!" else "Decoração removida!"
             ) {
                 eq.decoracao = sku
@@ -931,9 +931,9 @@ private fun abrirSheet(
                 eq.efeito = sku
                 atualizarTudo()
             }
-            2 -> enviar(
-                ctx, API,
-                if (sku != null) "{\"nameplate_sku_id\":\"$sku\"}" else "{\"nameplate_sku_id\":null}",
+            2 -> enviarVarios(
+                ctx, corposPlaca(sku, eq),
+                { placaAtual() }, sku,
                 if (sku != null) "Placa trocada!" else "Placa removida!"
             ) {
                 eq.placa = sku
@@ -1599,6 +1599,107 @@ private fun enviar(ctx: Context, url: String, corpo: String, sucesso: String, ao
             } else {
                 Utils.showToast("Falhou: ${e.message?.take(200)}")
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Decoração e placa: o Discord recusa (400) o corpo simples, então tenta variantes em ordem
+// e só considera sucesso se, ao reler o perfil, o item realmente mudou.
+// ---------------------------------------------------------------------------
+
+private fun meAtual(): JSONObject =
+    JSONObject(Http.Request.newDiscordRNRequest(API, "GET").execute().text())
+
+private fun decoracaoAtual(): String? =
+    meAtual().optJSONObject("avatar_decoration_data")?.let { texto(it, "sku_id") }
+
+private fun placaAtual(): String? =
+    meAtual().optJSONObject("collectibles")?.optJSONObject("nameplate")?.let { texto(it, "sku_id") }
+
+// cada tentativa = (url, corpo)
+private fun corposDecoracao(sku: String?, asset: String?): List<Pair<String, String>> {
+    val nulo = JSONObject.NULL
+    val l = mutableListOf<Pair<String, String>>()
+    if (sku == null) {
+        l.add(API to JSONObject().put("avatar_decoration_id", nulo).put("avatar_decoration_sku_id", nulo).toString())
+        l.add(API to JSONObject().put("avatar_decoration_sku_id", nulo).toString())
+        return l
+    }
+    // o app oficial manda o id do asset junto com o sku
+    if (asset != null) {
+        l.add(API to JSONObject().put("avatar_decoration_id", asset).put("avatar_decoration_sku_id", sku).toString())
+    }
+    l.add(API to JSONObject().put("avatar_decoration_sku_id", sku).toString())
+    return l
+}
+
+private fun corposPlaca(sku: String?, eq: Equipados): List<Pair<String, String>> {
+    val nulo = JSONObject.NULL
+    val v: Any = sku ?: nulo
+    val l = mutableListOf<Pair<String, String>>()
+    l.add(API to JSONObject().put("nameplate_sku_id", v).toString())
+    val item: Any = if (sku != null) JSONObject().put("sku_id", sku) else nulo
+    l.add(API to JSONObject().put("collectibles", JSONObject().put("nameplate", item)).toString())
+    l.add(API to JSONObject().put("nameplate", item).toString())
+    // conjunto inteiro de coleciveis do perfil (só se deu para ler o que está equipado,
+    // para não remover efeito/moldura sem querer)
+    if (eq.lido) {
+        val ids = JSONArray()
+        eq.moldura?.let { ids.put(it) }
+        eq.efeito?.let { ids.put(it) }
+        if (sku != null) ids.put(sku)
+        l.add("$API/profile" to JSONObject().put("collectibles_sku_ids", ids).toString())
+    }
+    return l
+}
+
+private fun enviarVarios(
+    ctx: Context,
+    tentativas: List<Pair<String, String>>,
+    atual: () -> String?,
+    esperado: String?,
+    sucesso: String,
+    aoSucesso: () -> Unit
+) {
+    Utils.threadPool.execute {
+        val erros = StringBuilder()
+        for ((i, t) in tentativas.withIndex()) {
+            val url = t.first
+            val corpo = t.second
+            try {
+                pedir(url, corpo, null, null)
+                val confere = try {
+                    atual() == esperado
+                } catch (e: Throwable) {
+                    true // não deu para conferir; confia na resposta do servidor
+                }
+                if (confere) {
+                    Log.d(TAG, "aceito (tentativa ${i + 1}): $url $corpo")
+                    Utils.showToast(sucesso)
+                    Utils.mainThread.post { aoSucesso() }
+                    return@execute
+                }
+                Log.e(TAG, "200 mas não mudou: $url $corpo")
+                erros.append("• ").append(url).append("\n").append(corpo)
+                    .append("\n→ aceito, mas o item não mudou\n\n")
+            } catch (e: Throwable) {
+                val captcha = lerCaptcha(e.message)
+                if (captcha != null) {
+                    Utils.mainThread.post { mostrarCaptcha(ctx, captcha, url, corpo, sucesso, aoSucesso) }
+                    return@execute
+                }
+                Log.e(TAG, "recusado: $url $corpo -> ${e.message}")
+                erros.append("• ").append(url).append("\n").append(corpo)
+                    .append("\n→ ").append((e.message ?: "?").take(700)).append("\n\n")
+            }
+        }
+        Utils.mainThread.post {
+            AlertDialog.Builder(ctx)
+                .setTitle("Não consegui aplicar")
+                .setMessage(erros.toString().take(3500))
+                .setPositiveButton("OK", null)
+                .show()
         }
     }
 }
