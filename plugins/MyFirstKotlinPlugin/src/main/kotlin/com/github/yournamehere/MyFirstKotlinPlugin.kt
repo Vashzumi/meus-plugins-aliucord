@@ -55,6 +55,10 @@ private const val TAG = "TrocarDecoracao"
 
 private const val ALTURA_CAPTCHA_DP = 360
 
+// Opacidade do fundo da janela de escolha quando abre por cima do perfil (0 = invisível, 255 = sólido).
+// Menor = enxerga mais o tema por trás; maior = mais fácil de ler.
+private const val ALFA_FUNDO_SHEET = 170
+
 @AliucordPlugin(requiresRestart = false)
 class MyFirstKotlinPlugin : Plugin() {
     override fun start(context: Context) {
@@ -739,7 +743,7 @@ private fun abrirSheet(
             dp(ctx, 18).toFloat(), dp(ctx, 18).toFloat(),
             0f, 0f, 0f, 0f
         )
-        bgSheet.setColor(Color.rgb(24, 25, 29))
+        bgSheet.setColor(Color.argb(ALFA_FUNDO_SHEET, 24, 25, 29))
         raiz.background = bgSheet
     }
 
@@ -1030,10 +1034,9 @@ private fun abrirSheet(
     val d = Dialog(ctx)
     d.requestWindowFeature(Window.FEATURE_NO_TITLE)
     d.setContentView(raiz)
-    d.window?.setBackgroundDrawable(ColorDrawable(if (fundoSolido) Color.rgb(24, 25, 29) else Color.TRANSPARENT))
-    if (!fundoSolido) {
-        d.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-    }
+    // janela transparente e sem escurecer: o fundo (translúcido) é o do próprio layout, e o tema aparece por trás
+    d.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+    d.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
     btnVoltar.setOnClickListener { d.dismiss() }
     d.setOnDismissListener {
         aoBaixar = null
