@@ -187,67 +187,71 @@ class PluginPage : SettingsPage() {
     override fun onViewBound(view: View) {
         super.onViewBound(view)
         setActionBarTitle("Trocar decoração")
-        val ctx = view.context
-        val container = linearLayout
+        carregarMenu(view.context, linearLayout, false)
+    }
+}
 
-        val status = TextView(ctx)
-        status.text = "Carregando seus itens..."
-        status.setTextColor(Color.WHITE)
-        status.setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 8))
-        container.addView(status)
+// Carrega os itens e monta o menu (cartões com miniatura) dentro de [destino].
+// Usada na tela do plugin e no painel embutido no perfil.
+// fundoSolido = true quando a janela de escolha abre por cima do perfil (precisa de fundo próprio).
+private fun carregarMenu(ctx: Context, destino: LinearLayout, fundoSolido: Boolean) {
+    val status = TextView(ctx)
+    status.text = "Carregando seus itens..."
+    status.setTextColor(Color.WHITE)
+    status.setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 8))
+    destino.addView(status)
 
-        Utils.threadPool.execute {
+    Utils.threadPool.execute {
+        try {
+            val res = Http.Request
+                .newDiscordRNRequest("$API/collectibles-purchases?variants_return_style=2", "GET")
+                .execute()
+            val itens = mutableListOf<Item>()
+            coletar(JSONTokener(res.text()).nextValue(), itens)
+            val eq = lerEquipados()
             try {
-                val res = Http.Request
-                    .newDiscordRNRequest("$API/collectibles-purchases?variants_return_style=2", "GET")
-                    .execute()
-                val itens = mutableListOf<Item>()
-                coletar(JSONTokener(res.text()).nextValue(), itens)
-                val eq = lerEquipados()
-                try {
-                    val u = eq.avatarUrl
-                    if (u != null) eq.avatar = obterBitmap(u)
-                } catch (e: Throwable) {
-                    Log.e(TAG, "avatar para prévia: ${e.message}")
-                }
-                Utils.mainThread.post {
-                    if (itens.isEmpty()) {
-                        status.text = "Nenhum item encontrado."
-                        return@post
-                    }
-                    status.text = if (eq.lido) {
-                        "O que você quer personalizar?"
-                    } else {
-                        "Não consegui ler o que você tem equipado, então efeitos e molduras ficaram bloqueados " +
-                            "para não remover um deles sem querer."
-                    }
-
-                    val ordem = listOf(0, 1, 3, 2)
-                    val tipos = itens.map { it.tipo }.distinct().sortedBy {
-                        val i = ordem.indexOf(it)
-                        if (i >= 0) i else 100 + it
-                    }
-                    for (t in tipos) {
-                        val doTipo = itens.filter { it.tipo == t }
-
-                        val rotulo = TextView(ctx)
-                        rotulo.text = nomeMenu(t)
-                        rotulo.textSize = 14f
-                        rotulo.setTypeface(null, Typeface.BOLD)
-                        rotulo.setTextColor(Color.rgb(200, 202, 208))
-                        rotulo.setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 6))
-                        container.addView(rotulo)
-
-                        container.addView(
-                            cartaoSelecao(ctx, t, doTipo, eq) { atualizarCartao ->
-                                abrirSheet(ctx, t, doTipo, eq, container, false, atualizarCartao)
-                            }
-                        )
-                    }
-                }
+                val u = eq.avatarUrl
+                if (u != null) eq.avatar = obterBitmap(u)
             } catch (e: Throwable) {
-                Utils.mainThread.post { status.text = "Erro: ${e.message}" }
+                Log.e(TAG, "avatar para prévia: ${e.message}")
             }
+            Utils.mainThread.post {
+                if (itens.isEmpty()) {
+                    status.text = "Nenhum item encontrado."
+                    return@post
+                }
+                status.text = if (eq.lido) {
+                    "O que você quer personalizar?"
+                } else {
+                    "Não consegui ler o que você tem equipado, então efeitos e molduras ficaram bloqueados " +
+                        "para não remover um deles sem querer."
+                }
+
+                val ordem = listOf(0, 1, 3, 2)
+                val tipos = itens.map { it.tipo }.distinct().sortedBy {
+                    val i = ordem.indexOf(it)
+                    if (i >= 0) i else 100 + it
+                }
+                for (t in tipos) {
+                    val doTipo = itens.filter { it.tipo == t }
+
+                    val rotulo = TextView(ctx)
+                    rotulo.text = nomeMenu(t)
+                    rotulo.textSize = 14f
+                    rotulo.setTypeface(null, Typeface.BOLD)
+                    rotulo.setTextColor(Color.rgb(200, 202, 208))
+                    rotulo.setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 6))
+                    destino.addView(rotulo)
+
+                    destino.addView(
+                        cartaoSelecao(ctx, t, doTipo, eq) { atualizarCartao ->
+                            abrirSheet(ctx, t, doTipo, eq, destino, fundoSolido, atualizarCartao)
+                        }
+                    )
+                }
+            }
+        } catch (e: Throwable) {
+            Utils.mainThread.post { status.text = "Erro: ${e.message}" }
         }
     }
 }
@@ -1765,7 +1769,11 @@ fun instalarAtalhoNoPerfil(
                     existente?.visibility = View.GONE
                     return@Hook
                 }
-                if (existente != null) return@Hook
+                if (existente != null) {
+                    // painel aberto: se o Discord atualizou a tela, mantém o perfil escondido
+                    escondidosPorFolha[conteudo]?.forEach { it.visibility = View.GONE }
+                    return@Hook
+                }
 
                 val contexto = conteudo.context
                 val lado = (16 * contexto.resources.displayMetrics.density).toInt()
@@ -1775,8 +1783,12 @@ fun instalarAtalhoNoPerfil(
                 botao.text = "Decorações e efeitos"
                 botao.tag = TAG_ATALHO
                 botao.setOnClickListener {
-                    Utils.openPage(contexto, pagina)
-                    (fragmento as? DialogFragment)?.dismiss()
+                    try {
+                        alternarPainel(conteudo, botao)
+                    } catch (e: Throwable) {
+                        Log.e("AtalhoPerfil", "Não consegui abrir o painel", e)
+                        Utils.showToast("Não consegui abrir: ${e.message}")
+                    }
                 }
 
                 val acoes = conteudo.findViewById<View>(
@@ -1798,4 +1810,66 @@ fun instalarAtalhoNoPerfil(
             }
         }
     )
+}
+
+// Desce pelos "invólucros" de contexto até achar a Activity (o contexto de um diálogo é um invólucro)
+private fun acharActivity(c: Context): Context {
+    var x: Context? = c
+    while (x is android.content.ContextWrapper) {
+        if (x is android.app.Activity) return x
+        x = x.baseContext
+    }
+    return c
+}
+
+private const val TAG_PAINEL = "painel_decoracoes"
+
+// Views do perfil que foram escondidas enquanto o painel está aberto (por folha de perfil)
+private val escondidosPorFolha = java.util.WeakHashMap<LinearLayout, MutableList<View>>()
+
+private fun filhoComTag(pai: LinearLayout, tag: String): View? {
+    for (i in 0 until pai.childCount) {
+        val f = pai.getChildAt(i)
+        if (f.tag == tag) return f
+    }
+    return null
+}
+
+// Como as abas do plugin Fixes: esconde o que está abaixo do botão e mostra o painel no lugar.
+// Tocar de novo remove o painel e traz o perfil de volta.
+private fun alternarPainel(conteudo: LinearLayout, botao: View) {
+    val aberto = filhoComTag(conteudo, TAG_PAINEL)
+    if (aberto != null) {
+        conteudo.removeView(aberto)
+        escondidosPorFolha.remove(conteudo)?.forEach { it.visibility = View.VISIBLE }
+        (botao as? TextView)?.text = "Decorações e efeitos"
+        return
+    }
+
+    val posicao = conteudo.indexOfChild(botao)
+    val escondidos = mutableListOf<View>()
+    for (i in posicao + 1 until conteudo.childCount) {
+        val v = conteudo.getChildAt(i)
+        if (v.visibility == View.VISIBLE) {
+            escondidos.add(v)
+            v.visibility = View.GONE
+        }
+    }
+    escondidosPorFolha[conteudo] = escondidos
+
+    val ctx = acharActivity(conteudo.context)
+    val painel = LinearLayout(ctx)
+    painel.orientation = LinearLayout.VERTICAL
+    painel.tag = TAG_PAINEL
+    painel.setPadding(0, 0, 0, dp(ctx, 16))
+    conteudo.addView(
+        painel,
+        posicao + 1,
+        LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    )
+    (botao as? TextView)?.text = "Voltar ao perfil"
+    carregarMenu(ctx, painel, true)
 }
