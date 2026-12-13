@@ -59,6 +59,8 @@ private const val ALTURA_CAPTCHA_DP = 360
 class MyFirstKotlinPlugin : Plugin() {
     override fun start(context: Context) {
         settingsTab = SettingsTab(PluginPage::class.java)
+        // baixa a lista em segundo plano, para o painel abrir na hora
+        precarregar()
         try {
             instalarAtalhoNoPerfil({ m, h -> patcher.patch(m, h) }, PluginPage::class.java)
         } catch (e: Throwable) {
@@ -183,65 +185,136 @@ class PluginPage : SettingsPage() {
     }
 }
 
-// Carrega os itens e monta o menu (cartões com miniatura) dentro de [destino].
+// ---------------------------------------------------------------------------
+// Cache: a lista é baixada ao iniciar o plugin e reaproveitada nas próximas aberturas.
+// Os dois pedidos ao Discord (itens e equipados) agora rodam ao mesmo tempo.
+// ---------------------------------------------------------------------------
+
+// Depois desse tempo a lista é baixada de novo (muda aqui se quiser outro valor)
+private const val VALIDADE_CACHE_MS = 3 * 60 * 1000L
+
+@Volatile private var cacheItens: List<Item>? = null
+@Volatile private var cacheEq: Equipados? = null
+@Volatile private var cacheEm = 0L
+private val travaCache = Any()
+
+private fun cacheValido(): Boolean {
+    val i = cacheItens
+    val e = cacheEq
+    return i != null && i.isNotEmpty() && e != null && e.lido &&
+        System.currentTimeMillis() - cacheEm < VALIDADE_CACHE_MS
+}
+
+private fun buscarDados(): Pair<List<Item>, Equipados> {
+    var eq: Equipados? = null
+    val t = Thread { eq = lerEquipados() }
+    t.start()
+    val res = Http.Request
+        .newDiscordRNRequest("$API/collectibles-purchases?variants_return_style=2", "GET")
+        .execute()
+    val itens = mutableListOf<Item>()
+    coletar(JSONTokener(res.text()).nextValue(), itens)
+    t.join()
+    return Pair(itens, eq ?: Equipados())
+}
+
+// O avatar só serve para a prévia, então baixa depois, sem segurar a abertura do menu
+private fun baixarAvatar(eq: Equipados) {
+    val u = eq.avatarUrl ?: return
+    Utils.threadPool.execute {
+        try {
+            eq.avatar = obterBitmap(u)
+        } catch (e: Throwable) {
+            Log.e(TAG, "avatar para prévia: ${e.message}")
+        }
+    }
+}
+
+private fun obterDados(): Pair<List<Item>, Equipados> = synchronized(travaCache) {
+    val itensC = cacheItens
+    val eqC = cacheEq
+    if (cacheValido() && itensC != null && eqC != null) {
+        Pair(itensC, eqC)
+    } else {
+        val d = buscarDados()
+        if (d.second.lido && d.first.isNotEmpty()) {
+            cacheItens = d.first
+            cacheEq = d.second
+            cacheEm = System.currentTimeMillis()
+        }
+        baixarAvatar(d.second)
+        d
+    }
+}
+
+private fun precarregar() {
+    Utils.threadPool.execute {
+        try {
+            obterDados()
+        } catch (e: Throwable) {
+            Log.e(TAG, "pré-carregamento: ${e.message}")
+        }
+    }
+}
+
+// Monta o menu (cartões com miniatura) dentro de [destino].
 // Usada na tela do plugin e no painel embutido no perfil.
 // fundoSolido = true quando a janela de escolha abre por cima do perfil (precisa de fundo próprio).
 private fun carregarMenu(ctx: Context, destino: LinearLayout, fundoSolido: Boolean) {
     val status = TextView(ctx)
-    status.text = "Carregando seus itens..."
     status.setTextColor(Color.WHITE)
     status.setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 8))
     destino.addView(status)
 
+    fun montar(itens: List<Item>, eq: Equipados) {
+        if (itens.isEmpty()) {
+            status.text = "Nenhum item encontrado."
+            return
+        }
+        status.text = if (eq.lido) {
+            "O que você quer personalizar?"
+        } else {
+            "Não consegui ler o que você tem equipado, então efeitos e molduras ficaram bloqueados " +
+                "para não remover um deles sem querer."
+        }
+
+        val ordem = listOf(0, 1, 3, 2)
+        val tipos = itens.map { it.tipo }.distinct().sortedBy {
+            val i = ordem.indexOf(it)
+            if (i >= 0) i else 100 + it
+        }
+        for (t in tipos) {
+            val doTipo = itens.filter { it.tipo == t }
+
+            val rotulo = TextView(ctx)
+            rotulo.text = nomeMenu(t)
+            rotulo.textSize = 14f
+            rotulo.setTypeface(null, Typeface.BOLD)
+            rotulo.setTextColor(Color.rgb(200, 202, 208))
+            rotulo.setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 6))
+            destino.addView(rotulo)
+
+            destino.addView(
+                cartaoSelecao(ctx, t, doTipo, eq) { atualizarCartao ->
+                    abrirSheet(ctx, t, doTipo, eq, destino, fundoSolido, atualizarCartao)
+                }
+            )
+        }
+    }
+
+    // já está em cache: abre na hora, sem o "Carregando"
+    val itensC = cacheItens
+    val eqC = cacheEq
+    if (cacheValido() && itensC != null && eqC != null) {
+        montar(itensC, eqC)
+        return
+    }
+
+    status.text = "Carregando seus itens..."
     Utils.threadPool.execute {
         try {
-            val res = Http.Request
-                .newDiscordRNRequest("$API/collectibles-purchases?variants_return_style=2", "GET")
-                .execute()
-            val itens = mutableListOf<Item>()
-            coletar(JSONTokener(res.text()).nextValue(), itens)
-            val eq = lerEquipados()
-            try {
-                val u = eq.avatarUrl
-                if (u != null) eq.avatar = obterBitmap(u)
-            } catch (e: Throwable) {
-                Log.e(TAG, "avatar para prévia: ${e.message}")
-            }
-            Utils.mainThread.post {
-                if (itens.isEmpty()) {
-                    status.text = "Nenhum item encontrado."
-                    return@post
-                }
-                status.text = if (eq.lido) {
-                    "O que você quer personalizar?"
-                } else {
-                    "Não consegui ler o que você tem equipado, então efeitos e molduras ficaram bloqueados " +
-                        "para não remover um deles sem querer."
-                }
-
-                val ordem = listOf(0, 1, 3, 2)
-                val tipos = itens.map { it.tipo }.distinct().sortedBy {
-                    val i = ordem.indexOf(it)
-                    if (i >= 0) i else 100 + it
-                }
-                for (t in tipos) {
-                    val doTipo = itens.filter { it.tipo == t }
-
-                    val rotulo = TextView(ctx)
-                    rotulo.text = nomeMenu(t)
-                    rotulo.textSize = 14f
-                    rotulo.setTypeface(null, Typeface.BOLD)
-                    rotulo.setTextColor(Color.rgb(200, 202, 208))
-                    rotulo.setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 6))
-                    destino.addView(rotulo)
-
-                    destino.addView(
-                        cartaoSelecao(ctx, t, doTipo, eq) { atualizarCartao ->
-                            abrirSheet(ctx, t, doTipo, eq, destino, fundoSolido, atualizarCartao)
-                        }
-                    )
-                }
-            }
+            val d = obterDados()
+            Utils.mainThread.post { montar(d.first, d.second) }
         } catch (e: Throwable) {
             Utils.mainThread.post { status.text = "Erro: ${e.message}" }
         }
