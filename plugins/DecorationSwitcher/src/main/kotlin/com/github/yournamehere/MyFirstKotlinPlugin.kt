@@ -47,11 +47,18 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 private const val BASE = "https://discord.com/api/v9/users"
 private const val API = "$BASE/@me"
 private const val TAG = "TrocarDecoracao"
+
+// Idioma dos textos: português se o aparelho estiver em português; inglês em qualquer outro caso.
+// Para acrescentar outro idioma, é só criar uma função parecida com esta.
+private fun ehPortugues(): Boolean = Locale.getDefault().language.equals("pt", ignoreCase = true)
+
+private fun tr(pt: String, en: String): String = if (ehPortugues()) pt else en
 
 private const val ALTURA_CAPTCHA_DP = 360
 
@@ -172,7 +179,9 @@ private val NOMES_NITRO = listOf(
     "ciberespaço",
     "cyberspace",
     "relíquia de impulso",
-    "reliquia de impulso"
+    "reliquia de impulso",
+    "futuristic user interface",
+    "boost relic"
 )
 
 private fun ehNitro(nome: String): Boolean = NOMES_NITRO.any { nome.contains(it, ignoreCase = true) }
@@ -180,7 +189,7 @@ private fun ehNitro(nome: String): Boolean = NOMES_NITRO.any { nome.contains(it,
 class PluginPage : SettingsPage() {
     override fun onViewBound(view: View) {
         super.onViewBound(view)
-        setActionBarTitle("Alterar decorações")
+        setActionBarTitle(tr("Alterar decorações", "Change decorations"))
         carregarMenu(view.context, linearLayout, false)
     }
 }
@@ -268,14 +277,18 @@ private fun carregarMenu(ctx: Context, destino: LinearLayout, fundoSolido: Boole
 
     fun montar(itens: List<Item>, eq: Equipados) {
         if (itens.isEmpty()) {
-            status.text = "Nenhum item encontrado."
+            status.text = tr("Nenhum item encontrado.", "No items found.")
             return
         }
         status.text = if (eq.lido) {
-            "O que você quer personalizar?"
+            tr("O que você quer personalizar?", "What do you want to customize?")
         } else {
-            "Não consegui ler o que você tem equipado, então efeitos e molduras ficaram bloqueados " +
-                "para não remover um deles sem querer."
+            tr(
+                "Não consegui ler o que você tem equipado, então efeitos e molduras ficaram bloqueados " +
+                    "para não remover um deles sem querer.",
+                "Couldn't read what you have equipped, so effects and frames are locked " +
+                    "to avoid removing one by accident."
+            )
         }
 
         val ordem = listOf(0, 1, 3, 2)
@@ -310,13 +323,13 @@ private fun carregarMenu(ctx: Context, destino: LinearLayout, fundoSolido: Boole
         return
     }
 
-    status.text = "Carregando seus itens..."
+    status.text = tr("Carregando seus itens...", "Loading your items...")
     Utils.threadPool.execute {
         try {
             val d = obterDados()
             Utils.mainThread.post { montar(d.first, d.second) }
         } catch (e: Throwable) {
-            Utils.mainThread.post { status.text = "Erro: ${e.message}" }
+            Utils.mainThread.post { status.text = tr("Erro: ${e.message}", "Error: ${e.message}") }
         }
     }
 }
@@ -324,19 +337,19 @@ private fun carregarMenu(ctx: Context, destino: LinearLayout, fundoSolido: Boole
 private fun dp(ctx: Context, n: Int): Int = (n * ctx.resources.displayMetrics.density).toInt()
 
 private fun nomeMenu(t: Int): String = when (t) {
-    0 -> "Decoração de avatar"
-    1 -> "Efeito de perfil"
-    2 -> "Placa de identificação"
-    3 -> "Molduras de perfil"
-    else -> "Outros itens (tipo $t)"
+    0 -> tr("Decoração de avatar", "Avatar decoration")
+    1 -> tr("Efeito de perfil", "Profile effect")
+    2 -> tr("Placa de identificação", "Nameplate")
+    3 -> tr("Molduras de perfil", "Profile frames")
+    else -> tr("Outros itens (tipo $t)", "Other items (type $t)")
 }
 
 private fun tituloSheet(t: Int): String = when (t) {
-    0 -> "Mudar decoração de avatar"
-    1 -> "Alterar o efeito de perfil"
-    2 -> "Alterar placa de identificação"
-    3 -> "Mudar a moldura de perfil"
-    else -> "Itens (tipo $t)"
+    0 -> tr("Mudar decoração de avatar", "Change avatar decoration")
+    1 -> tr("Alterar o efeito de perfil", "Change profile effect")
+    2 -> tr("Alterar placa de identificação", "Change nameplate")
+    3 -> tr("Mudar a moldura de perfil", "Change profile frame")
+    else -> tr("Itens (tipo $t)", "Items (type $t)")
 }
 
 private fun texto(o: JSONObject, chave: String): String? =
@@ -418,7 +431,7 @@ private fun cartaoSelecao(
 
     fun atualizar() {
         val item = doTipo.firstOrNull { it.sku == atual() }
-        nome.text = item?.nome ?: if (t == 2) "Ver minhas placas" else "Nenhum"
+        nome.text = item?.nome ?: if (t == 2) tr("Ver minhas placas", "View my nameplates") else tr("Nenhum", "None")
         if (item != null) {
             img.visibility = View.VISIBLE
             img.setImageDrawable(null)
@@ -481,7 +494,7 @@ private fun celulaNenhum(ctx: Context): Quadrado {
     col.gravity = Gravity.CENTER
     col.addView(IconeNenhum(ctx), LinearLayout.LayoutParams(dp(ctx, 34), dp(ctx, 34)))
     val t = TextView(ctx)
-    t.text = "Nenhum"
+    t.text = tr("Nenhum", "None")
     t.gravity = Gravity.CENTER
     t.textSize = 14f
     t.setTextColor(Color.rgb(190, 192, 198))
@@ -822,7 +835,7 @@ private fun abrirSheet(
     topoBar.setPadding(dp(ctx, 12), 0, dp(ctx, 12), dp(ctx, 4))
 
     val btnVoltar = TextView(ctx)
-    btnVoltar.text = "← Categorias"
+    btnVoltar.text = tr("← Categorias", "← Categories")
     btnVoltar.textSize = 14f
     btnVoltar.setTextColor(Color.rgb(180, 184, 194))
     btnVoltar.setPadding(dp(ctx, 6), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6))
@@ -948,13 +961,13 @@ private fun abrirSheet(
 
     fun atualizarPreview() {
         val s = selecionado
-        nome.text = s?.nome ?: if (podeNenhum) "Nenhum" else "Toque num item para ver a prévia"
+        nome.text = s?.nome ?: if (podeNenhum) tr("Nenhum", "None") else tr("Toque num item para ver a prévia", "Tap an item to preview it")
 
         if (s != null && s.sku == atual()) {
-            sub.text = "✓ Equipado agora"
+            sub.text = tr("✓ Equipado agora", "✓ Equipped now")
             sub.setTextColor(Color.rgb(87, 242, 135))
         } else if (s != null && s.nitro) {
-            sub.text = "Exclusivo do Nitro"
+            sub.text = tr("Exclusivo do Nitro", "Nitro exclusive")
             sub.setTextColor(Color.rgb(235, 69, 158))
         } else {
             sub.text = ""
@@ -994,7 +1007,7 @@ private fun abrirSheet(
     fun atualizarBotao() {
         val mudou = selecionado?.sku != atual()
         val ativo = podeAplicar && mudou
-        botao.text = if (podeAplicar) "Aplicar" else "Ainda não dá para equipar este tipo"
+        botao.text = if (podeAplicar) tr("Aplicar", "Apply") else tr("Ainda não dá para equipar este tipo", "Can't equip this type yet")
         botao.alpha = if (ativo) 1f else 0.45f
         botao.isEnabled = ativo
     }
@@ -1012,7 +1025,7 @@ private fun abrirSheet(
             0 -> enviarVarios(
                 ctx, corposDecoracao(sku, s?.asset),
                 { decoracaoAtual() }, sku,
-                if (sku != null) "Decoração trocada!" else "Decoração removida!"
+                if (sku != null) tr("Decoração trocada!", "Decoration changed!") else tr("Decoração removida!", "Decoration removed!")
             ) {
                 eq.decoracao = sku
                 eq.decoracaoAsset = s?.asset
@@ -1020,7 +1033,7 @@ private fun abrirSheet(
             }
             1 -> enviar(
                 ctx, "$API/profile", corpoPerfil(sku, eq.moldura),
-                if (sku != null) "Efeito trocado!" else "Efeito removido!"
+                if (sku != null) tr("Efeito trocado!", "Effect changed!") else tr("Efeito removido!", "Effect removed!")
             ) {
                 eq.efeito = sku
                 atualizarTudo()
@@ -1028,14 +1041,14 @@ private fun abrirSheet(
             2 -> enviarVarios(
                 ctx, corposPlaca(sku, eq),
                 { placaAtual() }, sku,
-                if (sku != null) "Placa trocada!" else "Placa removida!"
+                if (sku != null) tr("Placa trocada!", "Nameplate changed!") else tr("Placa removida!", "Nameplate removed!")
             ) {
                 eq.placa = sku
                 atualizarTudo()
             }
             3 -> enviar(
                 ctx, "$API/profile", corpoPerfil(eq.efeito, sku),
-                if (sku != null) "Moldura trocada!" else "Moldura removida!"
+                if (sku != null) tr("Moldura trocada!", "Frame changed!") else tr("Moldura removida!", "Frame removed!")
             ) {
                 eq.moldura = sku
                 atualizarTudo()
@@ -1088,7 +1101,7 @@ private fun abrirSheet(
     val nitros = itens.filter { it.nitro }
     if (nitros.isNotEmpty()) {
         val cab = TextView(ctx)
-        cab.text = "Exclusivo do Nitro"
+        cab.text = tr("Exclusivo do Nitro", "Nitro exclusive")
         cab.textSize = 15f
         cab.setTypeface(null, Typeface.BOLD)
         cab.setTextColor(Color.WHITE)
@@ -1155,7 +1168,7 @@ private fun avisarErro(tipo: Int, msg: String) {
     Log.e(TAG, msg)
     val novo = synchronized(tiposAvisados) { tiposAvisados.add(tipo) }
     if (novo) {
-        Utils.showToast("Prévia falhou (tipo $tipo): ${msg.take(220)}")
+        Utils.showToast(tr("Prévia falhou (tipo $tipo): ${msg.take(220)}", "Preview failed (type $tipo): ${msg.take(220)}"))
     }
 }
 
@@ -1265,7 +1278,7 @@ private fun carregarProduto(img: ImageView, item: Item) {
                     }
                 }
                 if (imgs.isEmpty()) {
-                    avisarErro(3, erroCamada ?: "sem imagens nas camadas de ${item.nome}")
+                    avisarErro(3, erroCamada ?: tr("sem imagens nas camadas de ${item.nome}", "no image layers for ${item.nome}"))
                     return@execute
                 }
                 val composto = comporMoldura(item, imgs)
@@ -1275,7 +1288,7 @@ private fun carregarProduto(img: ImageView, item: Item) {
                     aoBaixar?.invoke(item.sku)
                 }
             } catch (e: Throwable) {
-                avisarErro(3, e.message ?: "erro ao montar a moldura")
+                avisarErro(3, e.message ?: tr("erro ao montar a moldura", "error building the frame"))
             }
             return@execute
         }
@@ -1286,7 +1299,7 @@ private fun carregarProduto(img: ImageView, item: Item) {
         try {
             if (item.tipo == 1) mapaEfeitos()[item.sku]?.let { urls.addAll(it) }
         } catch (e: Throwable) {
-            erro = "lista de efeitos: ${e.message}"
+            erro = tr("lista de efeitos: ${e.message}", "effects list: ${e.message}")
         }
         if (item.tipo == 2 && item.asset != null) {
             val base = if (item.asset.endsWith("/")) item.asset else "${item.asset}/"
@@ -1296,7 +1309,7 @@ private fun carregarProduto(img: ImageView, item: Item) {
         try {
             urls.addAll(urlsProdutoApi(item.sku))
         } catch (e: Throwable) {
-            erro = "produto ${item.sku}: ${e.message}"
+            erro = tr("produto ${item.sku}: ${e.message}", "product ${item.sku}: ${e.message}")
         }
 
         if (item.tipo == 3 && item.asset != null) {
@@ -1306,7 +1319,7 @@ private fun carregarProduto(img: ImageView, item: Item) {
         }
 
         if (urls.isEmpty()) {
-            avisarErro(item.tipo, "sem link (asset=${item.asset}) ${item.nome}. ${erro ?: ""}")
+            avisarErro(item.tipo, tr("sem link (asset=${item.asset}) ${item.nome}. ${erro ?: ""}", "no link (asset=${item.asset}) ${item.nome}. ${erro ?: ""}"))
             return@execute
         }
 
@@ -1319,7 +1332,7 @@ private fun carregarProduto(img: ImageView, item: Item) {
                 Log.e(TAG, "falhou tipo=${item.tipo}: $erro")
             }
         }
-        avisarErro(item.tipo, erro ?: "erro desconhecido")
+        avisarErro(item.tipo, erro ?: tr("erro desconhecido", "unknown error"))
     }
 }
 
@@ -1557,7 +1570,7 @@ private fun montarMockPlaca(ctx: Context, holder: FrameLayout, eq: Equipados): P
     linha.addView(pilha, lpPilha)
 
     val nome = TextView(ctx)
-    nome.text = eq.nome ?: "Você"
+    nome.text = eq.nome ?: tr("Você", "You")
     nome.textSize = 16f
     nome.setTypeface(null, Typeface.BOLD)
     nome.setTextColor(Color.WHITE)
@@ -1598,13 +1611,13 @@ private fun obterBitmap(url: String, maxLarg: Int = 512): Bitmap {
     val limites = BitmapFactory.Options()
     limites.inJustDecodeBounds = true
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, limites)
-    if (limites.outWidth <= 0) throw RuntimeException("formato de imagem não suportado")
+    if (limites.outWidth <= 0) throw RuntimeException(tr("formato de imagem não suportado", "unsupported image format"))
     var amostra = 1
     while (limites.outWidth / amostra > maxLarg) amostra *= 2
     val op = BitmapFactory.Options()
     op.inSampleSize = amostra
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, op)
-        ?: throw RuntimeException("não consegui decodificar a imagem")
+        ?: throw RuntimeException(tr("não consegui decodificar a imagem", "couldn't decode the image"))
 }
 
 private fun baixar(img: ImageView, url: String, chave: String, placa: Boolean = false) {
@@ -1691,7 +1704,7 @@ private fun enviar(ctx: Context, url: String, corpo: String, sucesso: String, ao
             if (captcha != null) {
                 Utils.mainThread.post { mostrarCaptcha(ctx, captcha, url, corpo, sucesso, aoSucesso) }
             } else {
-                Utils.showToast("Falhou: ${e.message?.take(200)}")
+                Utils.showToast(tr("Falhou: ${e.message?.take(200)}", "Failed: ${e.message?.take(200)}"))
             }
         }
     }
@@ -1776,7 +1789,7 @@ private fun enviarVarios(
                 }
                 Log.e(TAG, "200 mas não mudou: $url $corpo")
                 erros.append("• ").append(url).append("\n").append(corpo)
-                    .append("\n→ aceito, mas o item não mudou\n\n")
+                    .append(tr("\n→ aceito, mas o item não mudou\n\n", "\n→ accepted, but the item did not change\n\n"))
             } catch (e: Throwable) {
                 val captcha = lerCaptcha(e.message)
                 if (captcha != null) {
@@ -1786,7 +1799,7 @@ private fun enviarVarios(
                 Log.e(TAG, "recusado: $url $corpo -> ${e.message}")
                 // limite de trocas: o formato está certo; insistir só piora, então para aqui
                 if (e.message?.contains("RATE_LIMIT") == true) {
-                    Utils.showToast("Você trocou rápido demais. Espere um pouco e tente de novo.")
+                    Utils.showToast(tr("Você trocou rápido demais. Espere um pouco e tente de novo.", "You're changing too fast. Wait a moment and try again."))
                     return@execute
                 }
                 erros.append("• ").append(url).append("\n").append(corpo)
@@ -1795,7 +1808,7 @@ private fun enviarVarios(
         }
         Utils.mainThread.post {
             AlertDialog.Builder(ctx)
-                .setTitle("Não consegui aplicar")
+                .setTitle(tr("Não consegui aplicar", "Couldn't apply"))
                 .setMessage(erros.toString().take(3500))
                 .setPositiveButton("OK", null)
                 .show()
@@ -1838,7 +1851,7 @@ private fun mostrarCaptcha(
                 Utils.showToast(sucesso)
                 Utils.mainThread.post { aoSucesso() }
             } catch (e: Throwable) {
-                Utils.showToast("Falhou: ${e.message?.take(200)}")
+                Utils.showToast(tr("Falhou: ${e.message?.take(200)}", "Failed: ${e.message?.take(200)}"))
             }
         }
     }, "Ponte")
@@ -1872,9 +1885,9 @@ private fun mostrarCaptcha(
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, ALTURA_CAPTCHA_DP))
     )
     dialogo = AlertDialog.Builder(ctx)
-        .setTitle("Resolva o captcha")
+        .setTitle(tr("Resolva o captcha", "Solve the captcha"))
         .setView(caixa)
-        .setNegativeButton("Cancelar", null)
+        .setNegativeButton(tr("Cancelar", "Cancel"), null)
         .show()
 }
 
@@ -1980,14 +1993,14 @@ fun instalarAtalhoNoPerfil(
                 val vertical = (8 * contexto.resources.displayMetrics.density).toInt()
 
                 val botao = com.aliucord.views.Button(contexto)
-                botao.text = "Decorações e efeitos"
+                botao.text = tr("Decorações e efeitos", "Decorations and effects")
                 botao.tag = TAG_ATALHO
                 botao.setOnClickListener {
                     try {
                         alternarPainel(conteudo, botao)
                     } catch (e: Throwable) {
                         Log.e("AtalhoPerfil", "Não consegui abrir o painel", e)
-                        Utils.showToast("Não consegui abrir: ${e.message}")
+                        Utils.showToast(tr("Não consegui abrir: ${e.message}", "Couldn't open: ${e.message}"))
                     }
                 }
 
@@ -2042,7 +2055,7 @@ private fun alternarPainel(conteudo: LinearLayout, botao: View) {
     if (aberto != null) {
         conteudo.removeView(aberto)
         escondidosPorFolha.remove(conteudo)?.forEach { it.visibility = View.VISIBLE }
-        (botao as? TextView)?.text = "Decorações e efeitos"
+        (botao as? TextView)?.text = tr("Decorações e efeitos", "Decorations and effects")
         return
     }
 
@@ -2070,6 +2083,6 @@ private fun alternarPainel(conteudo: LinearLayout, botao: View) {
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
     )
-    (botao as? TextView)?.text = "Voltar ao perfil"
+    (botao as? TextView)?.text = tr("Voltar ao perfil", "Back to profile")
     carregarMenu(ctx, painel, true)
 }
